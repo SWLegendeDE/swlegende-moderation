@@ -62,6 +62,8 @@ database:
 discord:
   enabled: true
   # Discord Bot Token aus dem Discord Developer Portal
+  # WICHTIG: Niemals in ein öffentliches GitHub-Repo committen!
+  # Direkt auf dem Velocity-Server hier eintragen ODER per Umgebungsvariable DISCORD_BOT_TOKEN setzen.
   bot-token: "DEIN_DISCORD_BOT_TOKEN_HIER"
   # Aktivitätsstatus des Bots (WATCHING, PLAYING, LISTENING, COMPETING)
   activity-type: "WATCHING"
@@ -70,8 +72,8 @@ discord:
   # Branding in Discord Embeds (ersetzt SwacrewNET)
   brand-name: "SWLegende"
   footer-text: "SWLegende"
-  # Optional: Direktlink (PNG/JPG) zu eurem Server-Logo für Embed-Author & Footer
-  brand-icon-url: ""
+  # Direktlink zum SWLegende-Logo für Embed-Author & Footer
+  brand-icon-url: "https://raw.githubusercontent.com/SWLegendeDE/swlegende-moderation/main/assets/SWLegendeDE.png"
   # Spieler-Kopf-Thumbnail URL ({uuid} oder {name} wird automatisch ersetzt)
   avatar-url-template: "https://mc-heads.net/avatar/{uuid}/128"
 
@@ -79,14 +81,14 @@ discord:
   channels:
     # Kanal, in dem für jeden BAN ein eigener Thread (z.B. Spieler-1795972851911)
     # mit dem ausführlichen Ban-Embed erstellt wird:
-    ban-threads-channel-id: "DEINE_BAN_THREADS_CHANNEL_ID"
+    ban-threads-channel-id: "1579643500972998716"
     # Kanal, in dem für jeden MUTE ein eigener Thread mit dem ausführlichen
-    # Mute-Embed erstellt wird (kann auch dieselbe Kanal-ID sein!):
-    mute-threads-channel-id: "DEINE_MUTE_THREADS_CHANNEL_ID"
+    # Mute-Embed erstellt wird:
+    mute-threads-channel-id: "1579643531390361620"
     # Kanal für die kompakten Ban-Logs (Rot = Ban, Grün = Unban, Gelb = Verkürzt):
-    ban-log-channel-id: "DEINE_BAN_LOG_CHANNEL_ID"
+    ban-log-channel-id: "1579440929448923236"
     # Kanal für die kompakten Mute-Logs (Rot = Mute, Grün = Unmute, Gelb = Verkürzt):
-    mute-log-channel-id: "DEINE_MUTE_LOG_CHANNEL_ID"
+    mute-log-channel-id: "1579440931902324806"
 
   # Thread-Einstellungen
   threads:

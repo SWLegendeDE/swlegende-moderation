@@ -169,7 +169,12 @@ public class ConfigManager {
     }
 
     public String getDiscordBotToken() {
-        return getString("discord.bot-token", "").trim();
+        String configured = getString("discord.bot-token", "").trim();
+        if (!configured.isEmpty() && !configured.equalsIgnoreCase("DEIN_DISCORD_BOT_TOKEN_HIER")) {
+            return configured;
+        }
+        String envToken = System.getenv("DISCORD_BOT_TOKEN");
+        return envToken != null ? envToken.trim() : configured;
     }
 
     public String getDiscordActivityType() {

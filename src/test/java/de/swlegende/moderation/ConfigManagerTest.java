@@ -22,6 +22,11 @@ class ConfigManagerTest {
         assertEquals("SWLegende", config.getDiscordBrandName());
         assertEquals("sqlite", config.getDatabaseType());
         assertTrue(config.getPrefix().contains("Moderation"));
+        assertEquals("1579643500972998716", config.getDiscordBanThreadsChannelId());
+        assertEquals("1579643531390361620", config.getDiscordMuteThreadsChannelId());
+        assertEquals("1579440929448923236", config.getDiscordBanLogChannelId());
+        assertEquals("1579440931902324806", config.getDiscordMuteLogChannelId());
+        assertTrue(config.getDiscordBrandIconUrl().endsWith("/assets/SWLegendeDE.png"));
 
         // Verify all 11 Ban Reasons from Screenshot 1
         Map<Integer, ReasonTemplate> bans = config.getBanReasons();
