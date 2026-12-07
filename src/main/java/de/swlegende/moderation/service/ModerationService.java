@@ -1,0 +1,404 @@
+package de.swlegende.moderation.service;
+
+import com.velocitypowered.api.command.CommandSource;
+import com.velocitypowered.api.proxy.Player;
+import com.velocitypowered.api.proxy.ProxyServer;
+import de.swlegende.moderation.database.PunishmentRepository;
+import de.swlegende.moderation.discord.DiscordBotService;
+import de.swlegende.moderation.model.PlayerProfile;
+import de.swlegende.moderation.model.Punishment;
+import de.swlegende.moderation.model.PunishmentType;
+import de.swlegende.moderation.util.DurationUtil;
+import de.swlegende.moderation.util.Permissions;
+import org.slf4j.Logger;
+
+import java.sql.SQLException;
+import java.util.*;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.ExecutorService;
+
+/**
+ * Kern-Service für alle Moderationsaktionen (Ban, Mute, Unban, Unmute, Shorten) sowie In-Memory-Caches.
+ */
+public class ModerationService {
+
+    public static final String CONSOLE_ACTOR_NAME = "Console/Server";
+
+    private final ProxyServer server;
+    private final PunishmentRepository repository;
+    private final PlayerResolver playerResolver;
+    private final MessageService messages;
+    private final NotifyService notifyService;
+    private final DiscordBotService discordBot;
+    private final ExecutorService executor;
+    private final Logger logger;
+
+    private final Map<UUID, Punishment> activeMuteCache = new ConcurrentHashMap<>();
+    private final List<String> activeBannedNamesCache = new CopyOnWriteArrayList<>();
+    private final List<String> activeMutedNamesCache = new CopyOnWriteArrayList<>();
+
+    public ModerationService(
+            ProxyServer server,
+            PunishmentRepository repository,
+            PlayerResolver playerResolver,
+            MessageService messages,
+            NotifyService notifyService,
+            DiscordBotService discordBot,
+            ExecutorService executor,
+            Logger logger
+    ) {
+        this.server = server;
+        this.repository = repository;
+        this.playerResolver = playerResolver;
+        this.messages = messages;
+        this.notifyService = notifyService;
+        this.discordBot = discordBot;
+        this.executor = executor;
+        this.logger = logger;
+    }
+
+    public void refreshActiveNameCachesAsync() {
+        executor.execute(this::refreshActiveNameCaches);
+    }
+
+    private void refreshActiveNameCaches() {
+        long now = System.currentTimeMillis();
+        try {
+            List<String> banned = repository.findActiveTargetNames(PunishmentType.BAN, now);
+            activeBannedNamesCache.clear();
+            activeBannedNamesCache.addAll(banned);
+
+            List<String> muted = repository.findActiveTargetNames(PunishmentType.MUTE, now);
+            activeMutedNamesCache.clear();
+            activeMutedNamesCache.addAll(muted);
+        } catch (SQLException ex) {
+            logger.warn("Konnte aktive Straf-Namens-Caches nicht aktualisieren: {}", ex.getMessage());
+        }
+    }
+
+    public List<String> getCachedActiveBannedNames() {
+        return activeBannedNamesCache;
+    }
+
+    public List<String> getCachedActiveMutedNames() {
+        return activeMutedNamesCache;
+    }
+
+    // -------------------------------------------------------------------------
+    // Online Mute Cache & Login Checks
+    // -------------------------------------------------------------------------
+
+    public Optional<Punishment> checkActiveBan(UUID uuid) throws SQLException {
+        return repository.findActivePunishment(uuid, PunishmentType.BAN, System.currentTimeMillis());
+    }
+
+    public void loadActiveMuteAsync(UUID uuid) {
+        executor.execute(() -> {
+            try {
+                Optional<Punishment> mute = repository.findActivePunishment(uuid, PunishmentType.MUTE, System.currentTimeMillis());
+                if (mute.isPresent()) {
+                    activeMuteCache.put(uuid, mute.get());
+                } else {
+                    activeMuteCache.remove(uuid);
+                }
+            } catch (SQLException ex) {
+                logger.error("Fehler beim Laden des aktiven Mutes für {}", uuid, ex);
+            }
+        });
+    }
+
+    public Optional<Punishment> getCachedActiveMute(UUID uuid) {
+        Punishment mute = activeMuteCache.get(uuid);
+        if (mute == null) {
+            return Optional.empty();
+        }
+        long now = System.currentTimeMillis();
+        if (mute.isExpired(now)) {
+            activeMuteCache.remove(uuid, mute);
+            executor.execute(() -> {
+                try {
+                    repository.markExpired(mute.id(), now);
+                    refreshActiveNameCaches();
+                } catch (SQLException ex) {
+                    logger.error("Fehler beim Markieren des abgelaufenen Mutes #{}", mute.id(), ex);
+                }
+            });
+            return Optional.empty();
+        }
+        return Optional.of(mute);
+    }
+
+    public void evictPlayer(UUID uuid) {
+        activeMuteCache.remove(uuid);
+    }
+
+    // -------------------------------------------------------------------------
+    // Ban & Mute Execution
+    // -------------------------------------------------------------------------
+
+    public void banPlayerAsync(CommandSource actor, String targetInput, Integer reasonId, String reason, long durationMillis) {
+        executor.execute(() -> executePunish(actor, targetInput, PunishmentType.BAN, reasonId, reason, durationMillis));
+    }
+
+    public void mutePlayerAsync(CommandSource actor, String targetInput, Integer reasonId, String reason, long durationMillis) {
+        executor.execute(() -> executePunish(actor, targetInput, PunishmentType.MUTE, reasonId, reason, durationMillis));
+    }
+
+    private void executePunish(
+            CommandSource actor,
+            String targetInput,
+            PunishmentType type,
+            Integer reasonId,
+            String reason,
+            long durationMillis
+    ) {
+        Optional<PlayerProfile> resolvedOpt = playerResolver.resolve(targetInput);
+        if (resolvedOpt.isEmpty()) {
+            actor.sendMessage(messages.error("Spieler '" + targetInput + "' wurde nicht gefunden."));
+            return;
+        }
+
+        PlayerProfile target = resolvedOpt.get();
+        UUID actorUuid = actor instanceof Player p ? p.getUniqueId() : null;
+        String actorName = actor instanceof Player p ? p.getUsername() : CONSOLE_ACTOR_NAME;
+
+        // Selbststrafe verhindern (außer Konsole)
+        if (actorUuid != null && actorUuid.equals(target.uuid())) {
+            actor.sendMessage(messages.error("Du kannst dich nicht selbst bestrafen."));
+            return;
+        }
+
+        // Bypass-Permission prüfen (falls Spieler online ist)
+        Optional<Player> onlineTarget = server.getPlayer(target.uuid());
+        if (onlineTarget.isPresent()) {
+            String bypassPerm = type == PunishmentType.BAN ? Permissions.BAN_BYPASS : Permissions.MUTE_BYPASS;
+            String overridePerm = type == PunishmentType.BAN ? Permissions.BAN_BYPASS_OVERRIDE : Permissions.MUTE_BYPASS_OVERRIDE;
+            if (Permissions.has(onlineTarget.get(), bypassPerm) && !Permissions.has(actor, overridePerm)) {
+                actor.sendMessage(messages.error("Der Spieler " + target.username() + " ist gegen diese Strafe geschützt."));
+                return;
+            }
+        }
+
+        long now = System.currentTimeMillis();
+        try {
+            Optional<Punishment> existing = repository.findActivePunishment(target.uuid(), type, now);
+            if (existing.isPresent()) {
+                Punishment ex = existing.get();
+                String label = type == PunishmentType.BAN ? "gebannt" : "gemutet";
+                String shortenCmd = type == PunishmentType.BAN ? "/shorten ban" : "/shorten mute";
+                actor.sendMessage(messages.prefixed(
+                        "<red>" + MessageService.escapeMiniMessage(target.username()) + " ist bereits " + label
+                                + " <dark_gray>(<gray>#" + ex.id() + "<dark_gray>, <white>" + MessageService.escapeMiniMessage(ex.reason())
+                                + "<dark_gray>, <yellow>" + DurationUtil.formatRemaining(ex.expiresAt(), now)
+                                + "<dark_gray>). <gray>Nutze <aqua>" + shortenCmd + " <gray>oder <aqua>"
+                                + (type == PunishmentType.BAN ? "/unban" : "/unmute") + "<gray>."
+                ));
+                return;
+            }
+
+            Long expiresAt = durationMillis == DurationUtil.PERMANENT ? null : now + durationMillis;
+            Punishment draft = new Punishment(
+                    0L,
+                    type,
+                    target.uuid(),
+                    target.username(),
+                    actorUuid,
+                    actorName,
+                    reasonId,
+                    reason,
+                    durationMillis,
+                    now,
+                    expiresAt,
+                    true,
+                    null,
+                    null,
+                    null,
+                    null,
+                    null,
+                    null
+            );
+
+            Punishment saved = repository.insertPunishment(draft);
+            refreshActiveNameCaches();
+
+            if (type == PunishmentType.BAN) {
+                onlineTarget.ifPresent(player -> player.disconnect(messages.buildBanScreen(saved, now)));
+                notifyService.notifyBan(saved);
+            } else {
+                onlineTarget.ifPresent(player -> {
+                    activeMuteCache.put(player.getUniqueId(), saved);
+                    player.sendMessage(messages.buildMuteMessage(saved, now));
+                });
+                notifyService.notifyMute(saved);
+            }
+
+            discordBot.logPunishmentCreated(saved);
+
+            // Rückmeldung an ausführenden Staff, falls dieser kein /notify aktiv hat (sonst bekäme er es doppelt)
+            if (actor instanceof Player staffPlayer && (!Permissions.has(staffPlayer, Permissions.NOTIFY) || !notifyService.isNotifyEnabled(staffPlayer.getUniqueId()))) {
+                String verb = type == PunishmentType.BAN ? "gebannt" : "gemutet";
+                actor.sendMessage(messages.prefixed(
+                        "<green>" + MessageService.escapeMiniMessage(saved.targetName()) + " <gray>wurde erfolgreich " + verb
+                                + " <dark_gray>[<white>" + MessageService.escapeMiniMessage(saved.reason())
+                                + "<dark_gray>, <yellow>" + DurationUtil.formatDuration(saved.durationMillis())
+                                + "<dark_gray>, <gray>#" + saved.id() + "<dark_gray>]"
+                ));
+            }
+        } catch (SQLException ex) {
+            logger.error("Datenbankfehler beim Erstellen von {} für {}", type, target.username(), ex);
+            actor.sendMessage(messages.error("Datenbankfehler beim Speichern der Strafe. Bitte Konsole prüfen."));
+        }
+    }
+
+    // -------------------------------------------------------------------------
+    // Unban & Unmute
+    // -------------------------------------------------------------------------
+
+    public void removePunishmentAsync(CommandSource actor, PunishmentType type, String targetOrId, String removeReason) {
+        executor.execute(() -> {
+            String actorName = actor instanceof Player p ? p.getUsername() : CONSOLE_ACTOR_NAME;
+            long now = System.currentTimeMillis();
+            try {
+                Optional<Punishment> activeOpt = findTargetActivePunishment(targetOrId, type, now);
+                if (activeOpt.isEmpty()) {
+                    String label = type == PunishmentType.BAN ? "aktiver Ban" : "aktiver Mute";
+                    actor.sendMessage(messages.error("Es wurde kein " + label + " für '" + targetOrId + "' gefunden."));
+                    return;
+                }
+
+                Punishment active = activeOpt.get();
+                repository.markRemoved(active.id(), actorName, now, removeReason);
+                Punishment removed = active.withRemoved(actorName, now, removeReason);
+
+                if (type == PunishmentType.MUTE) {
+                    activeMuteCache.remove(active.targetUuid());
+                    server.getPlayer(active.targetUuid()).ifPresent(p ->
+                            p.sendMessage(messages.prefixed("<green>Dein Chat-Ausschluss wurde aufgehoben."))
+                    );
+                    notifyService.notifyUnmute(removed, actorName);
+                } else {
+                    notifyService.notifyUnban(removed, actorName);
+                }
+
+                refreshActiveNameCaches();
+                discordBot.logPunishmentRemoved(removed, actorName, removeReason);
+
+                if (actor instanceof Player staffPlayer && (!Permissions.has(staffPlayer, Permissions.NOTIFY) || !notifyService.isNotifyEnabled(staffPlayer.getUniqueId()))) {
+                    String verb = type == PunishmentType.BAN ? "entbannt" : "entmutet";
+                    actor.sendMessage(messages.prefixed(
+                            "<green>" + MessageService.escapeMiniMessage(removed.targetName())
+                                    + " <gray>wurde erfolgreich " + verb + " <dark_gray>(<gray>#" + removed.id() + "<dark_gray>)"
+                    ));
+                }
+            } catch (SQLException ex) {
+                logger.error("Datenbankfehler beim Aufheben von {} für {}", type, targetOrId, ex);
+                actor.sendMessage(messages.error("Datenbankfehler beim Aufheben der Strafe."));
+            }
+        });
+    }
+
+    // -------------------------------------------------------------------------
+    // Shorten Ban & Mute
+    // -------------------------------------------------------------------------
+
+    public void shortenPunishmentAsync(CommandSource actor, PunishmentType type, String targetOrId, long newDurationMillis) {
+        executor.execute(() -> {
+            if (newDurationMillis == DurationUtil.PERMANENT || newDurationMillis <= 0L) {
+                actor.sendMessage(messages.error("Bitte gib eine gültige, endliche neue Dauer an (z.B. 12h, 3d, 7d, 1M)."));
+                return;
+            }
+
+            String actorName = actor instanceof Player p ? p.getUsername() : CONSOLE_ACTOR_NAME;
+            long now = System.currentTimeMillis();
+
+            try {
+                Optional<Punishment> activeOpt = findTargetActivePunishment(targetOrId, type, now);
+                if (activeOpt.isEmpty()) {
+                    String label = type == PunishmentType.BAN ? "aktiver Ban" : "aktiver Mute";
+                    actor.sendMessage(messages.error("Es wurde kein " + label + " für '" + targetOrId + "' gefunden."));
+                    return;
+                }
+
+                Punishment active = activeOpt.get();
+                long newExpiresAt = now + newDurationMillis;
+
+                // Prüfen, ob die Strafe wirklich verkürzt wird (bei Permanent ist jede endliche Dauer kürzer)
+                if (!active.isPermanent() && newExpiresAt >= active.expiresAt()) {
+                    actor.sendMessage(messages.error(
+                            "Die neue Dauer (" + DurationUtil.formatDuration(newDurationMillis)
+                                    + ") ist nicht kürzer als die aktuelle Restzeit ("
+                                    + DurationUtil.formatRemaining(active.expiresAt(), now) + ")."
+                    ));
+                    return;
+                }
+
+                String updatedReason = active.reason().contains("[VERKÜRZT]")
+                        ? active.reason()
+                        : active.reason() + " [VERKÜRZT]";
+
+                repository.updateShortened(active.id(), updatedReason, newDurationMillis, newExpiresAt, actorName, now);
+                Punishment updated = active.withShortened(updatedReason, newDurationMillis, newExpiresAt, actorName, now);
+
+                if (type == PunishmentType.MUTE) {
+                    if (server.getPlayer(updated.targetUuid()).isPresent()) {
+                        activeMuteCache.put(updated.targetUuid(), updated);
+                        server.getPlayer(updated.targetUuid()).get().sendMessage(messages.prefixed(
+                                "<yellow>Dein Mute wurde auf <white>" + DurationUtil.formatDuration(newDurationMillis) + " <yellow>verkürzt."
+                        ));
+                    }
+                    notifyService.notifyShortenMute(updated, actorName);
+                } else {
+                    notifyService.notifyShortenBan(updated, actorName);
+                }
+
+                discordBot.logPunishmentShortened(updated, actorName);
+
+                if (actor instanceof Player staffPlayer && (!Permissions.has(staffPlayer, Permissions.NOTIFY) || !notifyService.isNotifyEnabled(staffPlayer.getUniqueId()))) {
+                    String noun = type == PunishmentType.BAN ? "Ban" : "Mute";
+                    actor.sendMessage(messages.prefixed(
+                            "<yellow>Der " + noun + " von <white>" + MessageService.escapeMiniMessage(updated.targetName())
+                                    + " <yellow>wurde auf <white>" + DurationUtil.formatDuration(newDurationMillis)
+                                    + " <yellow>verkürzt <dark_gray>(<gray>#" + updated.id() + "<dark_gray>)"
+                    ));
+                }
+            } catch (SQLException ex) {
+                logger.error("Datenbankfehler beim Verkürzen von {} für {}", type, targetOrId, ex);
+                actor.sendMessage(messages.error("Datenbankfehler beim Verkürzen der Strafe."));
+            }
+        });
+    }
+
+    // -------------------------------------------------------------------------
+    // Helper
+    // -------------------------------------------------------------------------
+
+    private Optional<Punishment> findTargetActivePunishment(String targetOrId, PunishmentType type, long now) throws SQLException {
+        String trimmed = targetOrId.trim();
+        if (trimmed.startsWith("#")) {
+            try {
+                long id = Long.parseLong(trimmed.substring(1));
+                Optional<Punishment> byId = repository.findById(id);
+                if (byId.isPresent() && byId.get().type() == type && byId.get().isCurrentlyActive(now)) {
+                    return byId;
+                }
+                return Optional.empty();
+            } catch (NumberFormatException ignored) {
+                return Optional.empty();
+            }
+        }
+
+        // Direkt über Namen in aktiven Strafen suchen
+        Optional<Punishment> byName = repository.findActivePunishmentByName(trimmed, type, now);
+        if (byName.isPresent()) {
+            return byName;
+        }
+
+        // Fallback: UUID über PlayerResolver auflösen (z.B. nach Namensänderung)
+        Optional<PlayerProfile> resolved = playerResolver.resolve(trimmed);
+        if (resolved.isPresent()) {
+            return repository.findActivePunishment(resolved.get().uuid(), type, now);
+        }
+        return Optional.empty();
+    }
+}

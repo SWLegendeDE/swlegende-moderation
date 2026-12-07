@@ -1,0 +1,182 @@
+package de.swlegende.moderation;
+
+import com.google.inject.Inject;
+import com.velocitypowered.api.command.CommandManager;
+import com.velocitypowered.api.command.CommandSource;
+import com.velocitypowered.api.event.Subscribe;
+import com.velocitypowered.api.event.proxy.ProxyInitializeEvent;
+import com.velocitypowered.api.event.proxy.ProxyShutdownEvent;
+import com.velocitypowered.api.plugin.Plugin;
+import com.velocitypowered.api.plugin.annotation.DataDirectory;
+import com.velocitypowered.api.proxy.ProxyServer;
+import de.swlegende.moderation.command.*;
+import de.swlegende.moderation.config.ConfigManager;
+import de.swlegende.moderation.database.DatabaseManager;
+import de.swlegende.moderation.database.PunishmentRepository;
+import de.swlegende.moderation.discord.DiscordBotService;
+import de.swlegende.moderation.listener.ModerationListener;
+import de.swlegende.moderation.service.MessageService;
+import de.swlegende.moderation.service.ModerationService;
+import de.swlegende.moderation.service.NotifyService;
+import de.swlegende.moderation.service.PlayerResolver;
+import org.slf4j.Logger;
+
+import java.nio.file.Path;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+
+/**
+ * Hauptklasse des SWLegende Moderation Velocity-Plugins.
+ */
+@Plugin(
+        id = "swlegende-moderation",
+        name = "SWLegende Moderation",
+        version = "1.0.0",
+        description = "Professionelles Bann-, Mute- und Moderationssystem mit integriertem Discord-Bot für SWLegende.de",
+        url = "https://www.swlegende.de",
+        authors = {"SWLegende.de"}
+)
+public class ModerationPlugin {
+
+    private final ProxyServer server;
+    private final Logger logger;
+    private final Path dataDirectory;
+
+    private ExecutorService executor;
+    private ConfigManager configManager;
+    private DatabaseManager databaseManager;
+    private PunishmentRepository repository;
+    private MessageService messageService;
+    private NotifyService notifyService;
+    private PlayerResolver playerResolver;
+    private DiscordBotService discordBotService;
+    private ModerationService moderationService;
+
+    @Inject
+    public ModerationPlugin(ProxyServer server, Logger logger, @DataDirectory Path dataDirectory) {
+        this.server = server;
+        this.logger = logger;
+        this.dataDirectory = dataDirectory;
+    }
+
+    @Subscribe
+    public void onProxyInitialize(ProxyInitializeEvent event) {
+        logger.info("Starte SWLegende Moderation Plugin v1.0.0 ...");
+
+        this.executor = Executors.newFixedThreadPool(4, runnable -> {
+            Thread t = new Thread(runnable, "SWLegende-Moderation-Worker");
+            t.setDaemon(true);
+            return t;
+        });
+
+        try {
+            this.configManager = new ConfigManager(dataDirectory, logger);
+            this.configManager.load();
+
+            this.databaseManager = new DatabaseManager(configManager, logger);
+            this.databaseManager.initialize();
+
+            this.repository = new PunishmentRepository(databaseManager);
+            this.messageService = new MessageService(configManager);
+            this.notifyService = new NotifyService(server, configManager, repository, messageService, executor, logger);
+            this.playerResolver = new PlayerResolver(server, repository, logger);
+            this.discordBotService = new DiscordBotService(configManager, repository, executor, logger);
+            this.moderationService = new ModerationService(
+                    server, repository, playerResolver, messageService, notifyService, discordBotService, executor, logger
+            );
+
+            // Event-Listener registrieren
+            server.getEventManager().register(this, new ModerationListener(
+                    configManager, repository, moderationService, messageService, notifyService, executor, logger
+            ));
+
+            // Commands registrieren
+            registerCommands();
+
+            // Aktive Namen für Tab-Completion & Discord-Bot asynchron starten
+            moderationService.refreshActiveNameCachesAsync();
+            executor.execute(() -> discordBotService.start());
+
+            logger.info("SWLegende Moderation Plugin erfolgreich aktiviert!");
+        } catch (Exception ex) {
+            logger.error("Kritischer Fehler beim Starten von SWLegende Moderation!", ex);
+        }
+    }
+
+    private void registerCommands() {
+        CommandManager cm = server.getCommandManager();
+
+        cm.register(
+                cm.metaBuilder("ban").aliases("b").plugin(this).build(),
+                new BanCommand(server, configManager, moderationService, messageService)
+        );
+        cm.register(
+                cm.metaBuilder("mute").aliases("m").plugin(this).build(),
+                new MuteCommand(server, configManager, moderationService, messageService)
+        );
+        cm.register(
+                cm.metaBuilder("unban").aliases("pardon").plugin(this).build(),
+                new UnbanCommand(moderationService, messageService)
+        );
+        cm.register(
+                cm.metaBuilder("unmute").plugin(this).build(),
+                new UnmuteCommand(moderationService, messageService)
+        );
+        cm.register(
+                cm.metaBuilder("shorten").aliases("shortenban", "shortenmute", "verkuerzen").plugin(this).build(),
+                new ShortenCommand(moderationService, messageService)
+        );
+        cm.register(
+                cm.metaBuilder("notify").aliases("modnotify").plugin(this).build(),
+                new NotifyCommand(notifyService, messageService)
+        );
+        cm.register(
+                cm.metaBuilder("check").aliases("baninfo", "punishinfo", "history").plugin(this).build(),
+                new CheckCommand(server, configManager, repository, playerResolver, messageService, executor, logger)
+        );
+        cm.register(
+                cm.metaBuilder("moderation").aliases("swmod").plugin(this).build(),
+                new ModerationAdminCommand(this, configManager, databaseManager, discordBotService, messageService)
+        );
+    }
+
+    public void reloadAsync(CommandSource requester) {
+        executor.execute(() -> {
+            try {
+                configManager.load();
+                discordBotService.start();
+                moderationService.refreshActiveNameCachesAsync();
+                requester.sendMessage(messageService.success(
+                        "Konfiguration & Discord-Bot erfolgreich neu geladen! (Bot-Status: " + discordBotService.getStatusMessage() + ")"
+                ));
+            } catch (Exception ex) {
+                logger.error("Fehler beim Neuladen der Konfiguration", ex);
+                requester.sendMessage(messageService.error("Fehler beim Neuladen: " + ex.getMessage()));
+            }
+        });
+    }
+
+    @Subscribe
+    public void onProxyShutdown(ProxyShutdownEvent event) {
+        logger.info("Fahre SWLegende Moderation Plugin herunter...");
+        if (discordBotService != null) {
+            discordBotService.shutdown();
+        }
+        if (executor != null) {
+            executor.shutdown();
+            try {
+                if (!executor.awaitTermination(5, TimeUnit.SECONDS)) {
+                    executor.shutdownNow();
+                }
+            } catch (InterruptedException ex) {
+                executor.shutdownNow();
+                Thread.currentThread().interrupt();
+            }
+        }
+        if (databaseManager != null) {
+            databaseManager.close();
+        }
+        logger.info("SWLegende Moderation Plugin sauber beendet.");
+    }
+}

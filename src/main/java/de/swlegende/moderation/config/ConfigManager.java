@@ -1,0 +1,359 @@
+package de.swlegende.moderation.config;
+
+import de.swlegende.moderation.util.DurationUtil;
+import org.slf4j.Logger;
+import org.yaml.snakeyaml.Yaml;
+
+import java.io.IOException;
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.time.ZoneId;
+import java.util.*;
+
+/**
+ * Lädt und verwaltet die {@code config.yml} inklusive Hot-Reload.
+ */
+public class ConfigManager {
+
+    private final Path dataDirectory;
+    private final Path configPath;
+    private final Logger logger;
+
+    private volatile Map<String, Object> root = Collections.emptyMap();
+    private volatile Map<Integer, ReasonTemplate> banReasons = Collections.emptyMap();
+    private volatile Map<Integer, ReasonTemplate> muteReasons = Collections.emptyMap();
+    private volatile Set<String> blockedMuteCommands = Collections.emptySet();
+    private volatile ZoneId zoneId = ZoneId.of("Europe/Berlin");
+
+    public ConfigManager(Path dataDirectory, Logger logger) {
+        this.dataDirectory = dataDirectory;
+        this.configPath = dataDirectory.resolve("config.yml");
+        this.logger = logger;
+    }
+
+    public void load() throws IOException {
+        Files.createDirectories(dataDirectory);
+        if (!Files.exists(configPath)) {
+            try (InputStream in = getClass().getClassLoader().getResourceAsStream("config.yml")) {
+                if (in == null) {
+                    throw new IOException("Standard config.yml wurde im Plugin-Archiv nicht gefunden!");
+                }
+                Files.copy(in, configPath);
+                logger.info("Standard config.yml wurde erstellt unter {}", configPath);
+            }
+        }
+
+        Yaml yaml = new Yaml();
+        String content = Files.readString(configPath, StandardCharsets.UTF_8);
+        Object loaded = yaml.load(content);
+        if (!(loaded instanceof Map<?, ?> map)) {
+            throw new IOException("Ungültige config.yml: Root muss ein YAML-Objekt sein.");
+        }
+
+        @SuppressWarnings("unchecked")
+        Map<String, Object> parsed = (Map<String, Object>) map;
+        this.root = parsed;
+
+        String tz = getString("general.timezone", "Europe/Berlin");
+        try {
+            this.zoneId = ZoneId.of(tz);
+        } catch (Exception ex) {
+            logger.warn("Ungültige Zeitzone '{}' in config.yml, nutze Europe/Berlin.", tz);
+            this.zoneId = ZoneId.of("Europe/Berlin");
+        }
+
+        Set<String> blocked = new HashSet<>();
+        for (String cmd : getStringList("general.blocked-mute-commands", List.of("msg", "tell", "w", "r", "reply", "me"))) {
+            String normalized = cmd.trim().toLowerCase(Locale.ROOT);
+            if (normalized.startsWith("/")) {
+                normalized = normalized.substring(1);
+            }
+            if (!normalized.isEmpty()) {
+                blocked.add(normalized);
+            }
+        }
+        this.blockedMuteCommands = Collections.unmodifiableSet(blocked);
+
+        this.banReasons = Collections.unmodifiableMap(parseReasons("ban-reasons"));
+        this.muteReasons = Collections.unmodifiableMap(parseReasons("mute-reasons"));
+
+        logger.info("Konfiguration geladen: {} Ban-Gründe, {} Mute-Gründe, DB-Typ: {}",
+                banReasons.size(), muteReasons.size(), getDatabaseType());
+    }
+
+    private Map<Integer, ReasonTemplate> parseReasons(String sectionKey) {
+        Map<Integer, ReasonTemplate> result = new TreeMap<>();
+        Object sectionObj = getPath(sectionKey);
+        if (!(sectionObj instanceof Map<?, ?> section)) {
+            return result;
+        }
+        for (Map.Entry<?, ?> entry : section.entrySet()) {
+            try {
+                int id = Integer.parseInt(String.valueOf(entry.getKey()).trim());
+                if (!(entry.getValue() instanceof Map<?, ?> item)) {
+                    continue;
+                }
+                String name = String.valueOf(item.get("name")).trim();
+                String durationStr = String.valueOf(item.get("duration")).trim();
+                long durationMs = DurationUtil.parseDuration(durationStr);
+                result.put(id, new ReasonTemplate(id, name, durationMs));
+            } catch (Exception ex) {
+                logger.warn("Ungültiger Eintrag in '{}' mit Key '{}': {}", sectionKey, entry.getKey(), ex.getMessage());
+            }
+        }
+        return result;
+    }
+
+    public Path getDataDirectory() {
+        return dataDirectory;
+    }
+
+    public ZoneId getZoneId() {
+        return zoneId;
+    }
+
+    public String getAppealUrl() {
+        return getString("general.appeal-url", "www.swlegende.de/go/ea");
+    }
+
+    public boolean isDefaultNotifyEnabled() {
+        return getBoolean("general.default-notify-enabled", true);
+    }
+
+    public Set<String> getBlockedMuteCommands() {
+        return blockedMuteCommands;
+    }
+
+    // Database settings
+    public String getDatabaseType() {
+        return getString("database.type", "sqlite").trim().toLowerCase(Locale.ROOT);
+    }
+
+    public String getSqliteFile() {
+        return getString("database.sqlite.file", "moderation.db");
+    }
+
+    public String getMysqlHost() {
+        return getString("database.mysql.host", "127.0.0.1");
+    }
+
+    public int getMysqlPort() {
+        return getInt("database.mysql.port", 3306);
+    }
+
+    public String getMysqlDatabase() {
+        return getString("database.mysql.database", "swlegende_moderation");
+    }
+
+    public String getMysqlUsername() {
+        return getString("database.mysql.username", "root");
+    }
+
+    public String getMysqlPassword() {
+        return getString("database.mysql.password", "");
+    }
+
+    public int getMysqlPoolSize() {
+        return getInt("database.mysql.pool-size", 10);
+    }
+
+    public boolean isMysqlUseSsl() {
+        return getBoolean("database.mysql.use-ssl", false);
+    }
+
+    // Discord settings
+    public boolean isDiscordEnabled() {
+        return getBoolean("discord.enabled", true);
+    }
+
+    public String getDiscordBotToken() {
+        return getString("discord.bot-token", "").trim();
+    }
+
+    public String getDiscordActivityType() {
+        return getString("discord.activity-type", "WATCHING").trim().toUpperCase(Locale.ROOT);
+    }
+
+    public String getDiscordActivityText() {
+        return getString("discord.activity-text", "swlegende.de");
+    }
+
+    public String getDiscordBrandName() {
+        return getString("discord.brand-name", "SWLegende");
+    }
+
+    public String getDiscordFooterText() {
+        return getString("discord.footer-text", "SWLegende");
+    }
+
+    public String getDiscordBrandIconUrl() {
+        return getString("discord.brand-icon-url", "").trim();
+    }
+
+    public String getDiscordAvatarUrlTemplate() {
+        return getString("discord.avatar-url-template", "https://mc-heads.net/avatar/{uuid}/128").trim();
+    }
+
+    public String getDiscordBanThreadsChannelId() {
+        return getString("discord.channels.ban-threads-channel-id", "").trim();
+    }
+
+    public String getDiscordMuteThreadsChannelId() {
+        return getString("discord.channels.mute-threads-channel-id", "").trim();
+    }
+
+    public String getDiscordBanLogChannelId() {
+        return getString("discord.channels.ban-log-channel-id", "").trim();
+    }
+
+    public String getDiscordMuteLogChannelId() {
+        return getString("discord.channels.mute-log-channel-id", "").trim();
+    }
+
+    public String getDiscordThreadNameFormat() {
+        return getString("discord.threads.name-format", "{player}-{timestamp}");
+    }
+
+    public boolean isDiscordArchiveOnRemove() {
+        return getBoolean("discord.threads.archive-on-remove", false);
+    }
+
+    // Reasons
+    public Map<Integer, ReasonTemplate> getBanReasons() {
+        return banReasons;
+    }
+
+    public Map<Integer, ReasonTemplate> getMuteReasons() {
+        return muteReasons;
+    }
+
+    public Optional<ReasonTemplate> getBanReason(int id) {
+        return Optional.ofNullable(banReasons.get(id));
+    }
+
+    public Optional<ReasonTemplate> getMuteReason(int id) {
+        return Optional.ofNullable(muteReasons.get(id));
+    }
+
+    // Messages
+    public String getPrefix() {
+        return getString("messages.prefix", "<gradient:#FF2020:#2B0505><bold>Moderation</bold></gradient> <dark_gray>»</dark_gray> ");
+    }
+
+    public String getReasonEntryFormat() {
+        return getString("messages.reason-entry", "<gray>↳ <dark_aqua>{id} <gray>» <aqua>{reason} <dark_gray>[{duration}]");
+    }
+
+    public String getBanUsage() {
+        return getString("messages.ban-usage", "<gray>Nutze: <aqua>/ban <Spieler> <Grund-ID>");
+    }
+
+    public String getMuteUsage() {
+        return getString("messages.mute-usage", "<gray>Nutze: <aqua>/mute <Spieler> <Grund-ID>");
+    }
+
+    public List<String> getBanScreenTemporary() {
+        return getStringList("messages.ban-screen-temporary", List.of(
+                "<dark_gray><strikethrough>                                        </strikethrough>",
+                "<gradient:#00E676:#00BCD4><bold>swlegende.de</bold></gradient>",
+                "",
+                "<red>Du wurdest für <yellow>{duration}</yellow> gebannt.",
+                "<gray>Verbleibende Zeit: <yellow>{remaining}",
+                "<gray>Grund: <white>{reason}",
+                "<gray>Ban-ID: <dark_gray>#{id}",
+                "",
+                "<gray>Entbannungsantrag: <aqua>{appeal_url}",
+                "<dark_gray><strikethrough>                                        </strikethrough>"
+        ));
+    }
+
+    public List<String> getBanScreenPermanent() {
+        return getStringList("messages.ban-screen-permanent", List.of(
+                "<dark_gray><strikethrough>                                        </strikethrough>",
+                "<gradient:#00E676:#00BCD4><bold>swlegende.de</bold></gradient>",
+                "",
+                "<red>Du wurdest <dark_red><bold>permanent</bold></dark_red> gebannt.",
+                "<gray>Verbleibende Zeit: <red>Permanent",
+                "<gray>Grund: <white>{reason}",
+                "<gray>Ban-ID: <dark_gray>#{id}",
+                "",
+                "<gray>Entbannungsantrag: <aqua>{appeal_url}",
+                "<dark_gray><strikethrough>                                        </strikethrough>"
+        ));
+    }
+
+    public List<String> getMuteMessage() {
+        return getStringList("messages.mute-message", List.of(
+                "<dark_gray><strikethrough>                                        </strikethrough>",
+                "{prefix}<red>Du wurdest aus dem Chat ausgeschlossen.",
+                "<gray>Verbleibende Zeit: <yellow>{remaining}",
+                "<gray>Grund: <white>{reason}",
+                "<gray>Entbannungsantrag: <aqua><click:open_url:'https://{appeal_url}'>{appeal_url}</click>",
+                "<dark_gray><strikethrough>                                        </strikethrough>"
+        ));
+    }
+
+    public String getNotifyMessage(String key, String fallback) {
+        return getString("messages.notify." + key, fallback);
+    }
+
+    // Generic path helpers
+    private Object getPath(String dottedPath) {
+        String[] parts = dottedPath.split("\\.");
+        Object current = root;
+        for (String part : parts) {
+            if (!(current instanceof Map<?, ?> map)) {
+                return null;
+            }
+            current = map.get(part);
+            if (current == null) {
+                return null;
+            }
+        }
+        return current;
+    }
+
+    public String getString(String path, String defaultValue) {
+        Object val = getPath(path);
+        return val != null ? String.valueOf(val) : defaultValue;
+    }
+
+    public boolean getBoolean(String path, boolean defaultValue) {
+        Object val = getPath(path);
+        if (val instanceof Boolean b) {
+            return b;
+        }
+        if (val != null) {
+            return Boolean.parseBoolean(String.valueOf(val));
+        }
+        return defaultValue;
+    }
+
+    public int getInt(String path, int defaultValue) {
+        Object val = getPath(path);
+        if (val instanceof Number n) {
+            return n.intValue();
+        }
+        if (val != null) {
+            try {
+                return Integer.parseInt(String.valueOf(val).trim());
+            } catch (NumberFormatException ignored) {
+            }
+        }
+        return defaultValue;
+    }
+
+    public List<String> getStringList(String path, List<String> defaultValue) {
+        Object val = getPath(path);
+        if (val instanceof List<?> list) {
+            List<String> out = new ArrayList<>(list.size());
+            for (Object item : list) {
+                out.add(item == null ? "" : String.valueOf(item));
+            }
+            return out;
+        }
+        return defaultValue;
+    }
+}

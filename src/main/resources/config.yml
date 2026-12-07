@@ -1,0 +1,224 @@
+# ==============================================================================
+#                    SWLegende.de — Moderation Plugin Config
+# ==============================================================================
+# Alle Nachrichten unterstützen das moderne MiniMessage-Format:
+#   Gradients: <gradient:#FF2020:#280505><bold>Text</bold></gradient>
+#   Farben:    <red>, <aqua>, <gray>, <dark_gray>, <#00E676>
+#   Format:    <bold>, <strikethrough>, <click:open_url:'...'>...</click>
+# ==============================================================================
+
+general:
+  # Zeitzone für Datumsangaben in Minecraft & Discord (z.B. 29.11.2026 - 18:20)
+  timezone: "Europe/Berlin"
+  # URL für Entbannungsanträge (wird im Ban-Screen und Chat angezeigt)
+  appeal-url: "www.swlegende.de/go/ea"
+  # Standard-Status von /notify für Teammitglieder mit Permission moderation.notify
+  default-notify-enabled: true
+  # Befehle, die stummgeschaltete (gemutete) Spieler NICHT nutzen dürfen
+  blocked-mute-commands:
+    - "msg"
+    - "tell"
+    - "w"
+    - "whisper"
+    - "r"
+    - "reply"
+    - "me"
+    - "say"
+    - "pm"
+    - "m"
+    - "emsg"
+    - "etell"
+    - "er"
+    - "g"
+    - "global"
+    - "pc"
+    - "pchat"
+    - "broadcast"
+    - "bc"
+
+# ==============================================================================
+#                                  Datenbank
+# ==============================================================================
+database:
+  # "sqlite" (lokale Datei im Plugin-Ordner) oder "mysql" / "mariadb"
+  type: "sqlite"
+  sqlite:
+    file: "moderation.db"
+  mysql:
+    host: "127.0.0.1"
+    port: 3306
+    database: "swlegende_moderation"
+    username: "root"
+    password: "CHANGE_ME"
+    pool-size: 10
+    use-ssl: false
+
+# ==============================================================================
+#                      Integrierter Discord-Bot (JDA)
+# ==============================================================================
+# Der Bot läuft direkt im Velocity-Plugin — kein separater Bot-Prozess nötig!
+# Trage hier deinen Bot-Token und die gewünschten Channel-IDs ein und lade
+# danach mit /moderation reload neu (oder starte den Proxy neu).
+discord:
+  enabled: true
+  # Discord Bot Token aus dem Discord Developer Portal
+  bot-token: "DEIN_DISCORD_BOT_TOKEN_HIER"
+  # Aktivitätsstatus des Bots (WATCHING, PLAYING, LISTENING, COMPETING)
+  activity-type: "WATCHING"
+  activity-text: "swlegende.de"
+
+  # Branding in Discord Embeds (ersetzt SwacrewNET)
+  brand-name: "SWLegende"
+  footer-text: "SWLegende"
+  # Optional: Direktlink (PNG/JPG) zu eurem Server-Logo für Embed-Author & Footer
+  brand-icon-url: ""
+  # Spieler-Kopf-Thumbnail URL ({uuid} oder {name} wird automatisch ersetzt)
+  avatar-url-template: "https://mc-heads.net/avatar/{uuid}/128"
+
+  # Kanal-IDs (Rechtsklick auf Kanal -> "Kanal-ID kopieren" im Entwicklermodus)
+  channels:
+    # Kanal, in dem für jeden BAN ein eigener Thread (z.B. Spieler-1795972851911)
+    # mit dem ausführlichen Ban-Embed erstellt wird:
+    ban-threads-channel-id: "DEINE_BAN_THREADS_CHANNEL_ID"
+    # Kanal, in dem für jeden MUTE ein eigener Thread mit dem ausführlichen
+    # Mute-Embed erstellt wird (kann auch dieselbe Kanal-ID sein!):
+    mute-threads-channel-id: "DEINE_MUTE_THREADS_CHANNEL_ID"
+    # Kanal für die kompakten Ban-Logs (Rot = Ban, Grün = Unban, Gelb = Verkürzt):
+    ban-log-channel-id: "DEINE_BAN_LOG_CHANNEL_ID"
+    # Kanal für die kompakten Mute-Logs (Rot = Mute, Grün = Unmute, Gelb = Verkürzt):
+    mute-log-channel-id: "DEINE_MUTE_LOG_CHANNEL_ID"
+
+  # Thread-Einstellungen
+  threads:
+    # Namensformat für erstellte Threads ({player}, {timestamp}, {id}, {type})
+    name-format: "{player}-{timestamp}"
+    # Ob der Thread bei /unban oder /unmute automatisch archiviert werden soll
+    archive-on-remove: false
+
+# ==============================================================================
+#                             Ban-Gründe (/ban)
+# ==============================================================================
+# Format für Dauer:
+#   "perm" / "permanent" / "∞" = Permanent
+#   z.B. "12h", "3d", "5d", "7d", "14d", "1M" (1M = 30 Tage), "1y"
+# Permission pro Grund: moderation.ban.reason.<id> (oder moderation.ban.reason.*)
+ban-reasons:
+  1:
+    name: "CLIENT-MODS"
+    duration: "perm"
+  2:
+    name: "CLICK-MODS"
+    duration: "7d"
+  3:
+    name: "SKIN"
+    duration: "5d"
+  4:
+    name: "USERNAME"
+    duration: "1M"
+  5:
+    name: "BUG-USING"
+    duration: "14d"
+  6:
+    name: "TEAMING"
+    duration: "3d"
+  7:
+    name: "BEHAVIOUR"
+    duration: "7d"
+  8:
+    name: "ADVERTISING"
+    duration: "1M"
+  9:
+    name: "HOUSE BAN"
+    duration: "perm"
+  10:
+    name: "BAN BYPASS"
+    duration: "perm"
+  11:
+    name: "ACCOUNT LIST"
+    duration: "perm"
+
+# ==============================================================================
+#                            Mute-Gründe (/mute)
+# ==============================================================================
+# Permission pro Grund: moderation.mute.reason.<id> (oder moderation.mute.reason.*)
+mute-reasons:
+  1:
+    name: "SLIGHTLY"
+    duration: "12h"
+  2:
+    name: "MEDIUM"
+    duration: "7d"
+  3:
+    name: "HARD"
+    duration: "1M"
+  4:
+    name: "EXTREME"
+    duration: "perm"
+  5:
+    name: "ADVERTISING"
+    duration: "7d"
+  6:
+    name: "SPAM"
+    duration: "12h"
+  7:
+    name: "NICK DETECTION"
+    duration: "12h"
+  8:
+    name: "MUTE BYPASS"
+    duration: "perm"
+
+# ==============================================================================
+#                       Nachrichten & Design (MiniMessage)
+# ==============================================================================
+messages:
+  # Fetter (bold) Rot-Schwarz Farbverlauf mit Text "Moderation"
+  prefix: "<gradient:#FF2020:#2B0505><bold>Moderation</bold></gradient> <dark_gray>»</dark_gray> "
+
+  # Header & Format für die /ban und /mute Grundlisten
+  reason-entry: "<gray>↳ <dark_aqua>{id} <gray>» <aqua>{reason} <dark_gray>[{duration}]"
+  ban-usage: "<gray>Nutze: <aqua>/ban <Spieler> <Grund-ID>"
+  mute-usage: "<gray>Nutze: <aqua>/mute <Spieler> <Grund-ID>"
+
+  # Bann-Screen (Kick & Join-Ablehnung)
+  # Durchgestrichene Linie + Grün-Türkis Gradient "swlegende.de" + Banninfos + EA-Link
+  ban-screen-temporary:
+    - "<dark_gray><strikethrough>                                        </strikethrough>"
+    - "<gradient:#00E676:#00BCD4><bold>swlegende.de</bold></gradient>"
+    - ""
+    - "<red>Du wurdest für <yellow>{duration}</yellow> gebannt."
+    - "<gray>Verbleibende Zeit: <yellow>{remaining}"
+    - "<gray>Grund: <white>{reason}"
+    - "<gray>Ban-ID: <dark_gray>#{id}"
+    - ""
+    - "<gray>Entbannungsantrag: <aqua>{appeal_url}"
+    - "<dark_gray><strikethrough>                                        </strikethrough>"
+
+  ban-screen-permanent:
+    - "<dark_gray><strikethrough>                                        </strikethrough>"
+    - "<gradient:#00E676:#00BCD4><bold>swlegende.de</bold></gradient>"
+    - ""
+    - "<red>Du wurdest <dark_red><bold>permanent</bold></dark_red> gebannt."
+    - "<gray>Verbleibende Zeit: <red>Permanent"
+    - "<gray>Grund: <white>{reason}"
+    - "<gray>Ban-ID: <dark_gray>#{id}"
+    - ""
+    - "<gray>Entbannungsantrag: <aqua>{appeal_url}"
+    - "<dark_gray><strikethrough>                                        </strikethrough>"
+
+  # Mute-Nachricht im Chat (bei Mute-Vergabe & bei jedem Chat-Versuch)
+  mute-message:
+    - "<dark_gray><strikethrough>                                        </strikethrough>"
+    - "{prefix}<red>Du wurdest aus dem Chat ausgeschlossen."
+    - "<gray>Verbleibende Zeit: <yellow>{remaining}"
+    - "<gray>Grund: <white>{reason}"
+    - "<gray>Entbannungsantrag: <aqua><click:open_url:'https://{appeal_url}'>{appeal_url}</click>"
+    - "<dark_gray><strikethrough>                                        </strikethrough>"
+
+  # Team-Benachrichtigungen (/notify on)
+  notify:
+    ban: "{prefix}<aqua>{actor} <gray>hat <red>{target} <gray>gebannt <dark_gray>[<white>{reason}<dark_gray>, <yellow>{duration}<dark_gray>, <gray>#{id}<dark_gray>]"
+    mute: "{prefix}<aqua>{actor} <gray>hat <red>{target} <gray>gemutet <dark_gray>[<white>{reason}<dark_gray>, <yellow>{duration}<dark_gray>, <gray>#{id}<dark_gray>]"
+    unban: "{prefix}<aqua>{actor} <gray>hat <green>{target} <gray>entbannt <dark_gray>(<gray>#{id}<dark_gray>)"
+    unmute: "{prefix}<aqua>{actor} <gray>hat <green>{target} <gray>entmutet <dark_gray>(<gray>#{id}<dark_gray>)"
+    shorten-ban: "{prefix}<aqua>{actor} <gray>hat den Ban von <yellow>{target} <gray>verkürzt <dark_gray>[<white>{reason}<dark_gray>, <yellow>{duration}<dark_gray>, <gray>#{id}<dark_gray>]"
+    shorten-mute: "{prefix}<aqua>{actor} <gray>hat den Mute von <yellow>{target} <gray>verkürzt <dark_gray>[<white>{reason}<dark_gray>, <yellow>{duration}<dark_gray>, <gray>#{id}<dark_gray>]"

@@ -1,0 +1,158 @@
+package de.swlegende.moderation.util;
+
+import com.velocitypowered.api.command.CommandSource;
+import com.velocitypowered.api.permission.Tristate;
+
+import java.util.List;
+
+/**
+ * Zentrale Sammlung aller LuckPerms-Permissions für das SWLegende Moderation-System.
+ */
+public final class Permissions {
+
+    public static final String ALL = "moderation.*";
+
+    // Ban Permissions
+    public static final String BAN = "moderation.ban";
+    public static final String BAN_REASON_PREFIX = "moderation.ban.reason.";
+    public static final String BAN_REASON_ALL = "moderation.ban.reason.*";
+    public static final String BAN_CUSTOM = "moderation.ban.custom";
+    public static final String BAN_BYPASS = "moderation.ban.bypass";
+    public static final String BAN_BYPASS_OVERRIDE = "moderation.ban.bypass.override";
+
+    // Mute Permissions
+    public static final String MUTE = "moderation.mute";
+    public static final String MUTE_REASON_PREFIX = "moderation.mute.reason.";
+    public static final String MUTE_REASON_ALL = "moderation.mute.reason.*";
+    public static final String MUTE_CUSTOM = "moderation.mute.custom";
+    public static final String MUTE_BYPASS = "moderation.mute.bypass";
+    public static final String MUTE_BYPASS_OVERRIDE = "moderation.mute.bypass.override";
+
+    // Unban / Unmute Permissions
+    public static final String UNBAN = "moderation.unban";
+    public static final String UNMUTE = "moderation.unmute";
+
+    // Shorten Permissions
+    public static final String SHORTEN_BAN = "moderation.shorten.ban";
+    public static final String SHORTEN_MUTE = "moderation.shorten.mute";
+    public static final String SHORTEN_ALL = "moderation.shorten.*";
+
+    // Info / History / Notify / Admin
+    public static final String CHECK = "moderation.check";
+    public static final String HISTORY = "moderation.history";
+    public static final String NOTIFY = "moderation.notify";
+    public static final String ADMIN = "moderation.admin";
+    public static final String RELOAD = "moderation.reload";
+
+    private Permissions() {
+    }
+
+    public static String banReason(int id) {
+        return BAN_REASON_PREFIX + id;
+    }
+
+    public static String muteReason(int id) {
+        return MUTE_REASON_PREFIX + id;
+    }
+
+    /**
+     * Prüft eine Permission unter voller Berücksichtigung von LuckPerms-Negationen (-permission)
+     * und Wildcards (moderation.*, moderation.ban.reason.* usw.).
+     */
+    public static boolean has(CommandSource source, String permission) {
+        Tristate value = source.getPermissionValue(permission);
+        if (value == Tristate.TRUE) {
+            return true;
+        }
+        if (value == Tristate.FALSE) {
+            return false;
+        }
+        return source.hasPermission(permission);
+    }
+
+    public static boolean canUseBanReason(CommandSource source, int reasonId) {
+        String specific = banReason(reasonId);
+        Tristate specificState = source.getPermissionValue(specific);
+        if (specificState == Tristate.FALSE) {
+            return false;
+        }
+        if (specificState == Tristate.TRUE) {
+            return true;
+        }
+        return source.hasPermission(specific)
+                || source.hasPermission(BAN_REASON_ALL)
+                || source.hasPermission("moderation.ban.*")
+                || source.hasPermission(ALL);
+    }
+
+    public static boolean canUseMuteReason(CommandSource source, int reasonId) {
+        String specific = muteReason(reasonId);
+        Tristate specificState = source.getPermissionValue(specific);
+        if (specificState == Tristate.FALSE) {
+            return false;
+        }
+        if (specificState == Tristate.TRUE) {
+            return true;
+        }
+        return source.hasPermission(specific)
+                || source.hasPermission(MUTE_REASON_ALL)
+                || source.hasPermission("moderation.mute.*")
+                || source.hasPermission(ALL);
+    }
+
+    public static boolean canShortenBan(CommandSource source) {
+        return checkWithParents(source, SHORTEN_BAN, SHORTEN_ALL, ALL);
+    }
+
+    public static boolean canShortenMute(CommandSource source) {
+        return checkWithParents(source, SHORTEN_MUTE, SHORTEN_ALL, ALL);
+    }
+
+    public static boolean canReload(CommandSource source) {
+        return checkWithParents(source, RELOAD, ADMIN, ALL);
+    }
+
+    private static boolean checkWithParents(CommandSource source, String specific, String... parents) {
+        Tristate specificState = source.getPermissionValue(specific);
+        if (specificState == Tristate.FALSE) {
+            return false;
+        }
+        if (specificState == Tristate.TRUE || source.hasPermission(specific)) {
+            return true;
+        }
+        for (String parent : parents) {
+            if (source.hasPermission(parent)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    public static List<String> allDocumentedPermissions() {
+        return List.of(
+                "moderation.* - Vollzugriff auf alle Moderation-Befehle",
+                "moderation.ban - Zugriff auf /ban",
+                "moderation.ban.reason.<id> - Erlaubt bestimmten Ban-Grund (z.B. .1 bis .11)",
+                "moderation.ban.reason.* - Erlaubt alle vordefinierten Ban-Gründe",
+                "moderation.ban.custom - Erlaubt /ban <Spieler> custom <Dauer> <Grund>",
+                "moderation.ban.bypass - Schutz vor Bans",
+                "moderation.ban.bypass.override - Darf Spieler mit ban.bypass bannen",
+                "moderation.mute - Zugriff auf /mute",
+                "moderation.mute.reason.<id> - Erlaubt bestimmten Mute-Grund (z.B. .1 bis .8)",
+                "moderation.mute.reason.* - Erlaubt alle vordefinierten Mute-Gründe",
+                "moderation.mute.custom - Erlaubt /mute <Spieler> custom <Dauer> <Grund>",
+                "moderation.mute.bypass - Schutz vor Mutes",
+                "moderation.mute.bypass.override - Darf Spieler mit mute.bypass muten",
+                "moderation.unban - Zugriff auf /unban",
+                "moderation.unmute - Zugriff auf /unmute",
+                "moderation.shorten.ban - Bans verkürzen (/shorten ban, /shortenban)",
+                "moderation.shorten.mute - Mutes verkürzen (/shorten mute, /shortenmute)",
+                "moderation.shorten.* - Bans & Mutes verkürzen",
+                "moderation.check - Aktive Strafen prüfen (/check <Spieler|#ID>)",
+                "moderation.history - Strafverlauf in /check einsehen",
+                "moderation.notify - Team-Benachrichtigungen (/notify on|off)",
+                "moderation.admin - Zugriff auf /moderation status & permissions",
+                "moderation.reload - Konfiguration & Discord-Bot neu laden (/moderation reload)"
+        );
+    }
+}

@@ -1,0 +1,376 @@
+package de.swlegende.moderation.database;
+
+import de.swlegende.moderation.model.PlayerProfile;
+import de.swlegende.moderation.model.Punishment;
+import de.swlegende.moderation.model.PunishmentType;
+
+import java.sql.*;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+
+/**
+ * Datenzugriffsschicht für Spieler, Strafen (Bans/Mutes) und Team-Notify-Einstellungen.
+ */
+public class PunishmentRepository {
+
+    private final DatabaseManager db;
+
+    public PunishmentRepository(DatabaseManager db) {
+        this.db = db;
+    }
+
+    // -------------------------------------------------------------------------
+    // Players
+    // -------------------------------------------------------------------------
+
+    public void upsertPlayer(UUID uuid, String username, String ip, long lastSeen) throws SQLException {
+        String sql = db.isSqlite()
+                ? """
+                  INSERT INTO moderation_players (uuid, username, last_ip, last_seen)
+                  VALUES (?, ?, ?, ?)
+                  ON CONFLICT(uuid) DO UPDATE SET
+                      username = excluded.username,
+                      last_ip = excluded.last_ip,
+                      last_seen = excluded.last_seen
+                  """
+                : """
+                  INSERT INTO moderation_players (uuid, username, last_ip, last_seen)
+                  VALUES (?, ?, ?, ?)
+                  ON DUPLICATE KEY UPDATE
+                      username = VALUES(username),
+                      last_ip = VALUES(last_ip),
+                      last_seen = VALUES(last_seen)
+                  """;
+
+        try (Connection conn = db.getConnection(); PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setString(1, uuid.toString());
+            ps.setString(2, username);
+            ps.setString(3, ip);
+            ps.setLong(4, lastSeen);
+            ps.executeUpdate();
+        }
+    }
+
+    public Optional<PlayerProfile> findPlayerByName(String username) throws SQLException {
+        String sql = "SELECT uuid, username FROM moderation_players WHERE LOWER(username) = LOWER(?) ORDER BY last_seen DESC LIMIT 1";
+        try (Connection conn = db.getConnection(); PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setString(1, username);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (rs.next()) {
+                    return Optional.of(new PlayerProfile(
+                            UUID.fromString(rs.getString("uuid")),
+                            rs.getString("username")
+                    ));
+                }
+            }
+        }
+        return Optional.empty();
+    }
+
+    public Optional<PlayerProfile> findPlayerByUuid(UUID uuid) throws SQLException {
+        String sql = "SELECT uuid, username FROM moderation_players WHERE uuid = ? LIMIT 1";
+        try (Connection conn = db.getConnection(); PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setString(1, uuid.toString());
+            try (ResultSet rs = ps.executeQuery()) {
+                if (rs.next()) {
+                    return Optional.of(new PlayerProfile(
+                            UUID.fromString(rs.getString("uuid")),
+                            rs.getString("username")
+                    ));
+                }
+            }
+        }
+        return Optional.empty();
+    }
+
+    // -------------------------------------------------------------------------
+    // Punishments
+    // -------------------------------------------------------------------------
+
+    public Punishment insertPunishment(Punishment p) throws SQLException {
+        String sql = """
+                INSERT INTO moderation_punishments (
+                    type, target_uuid, target_name, actor_uuid, actor_name,
+                    reason_id, reason, duration_millis, created_at, expires_at,
+                    active, discord_thread_id
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)
+                """;
+
+        try (Connection conn = db.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql, Statement.RETURN_GENERATED_KEYS)) {
+            ps.setString(1, p.type().name());
+            ps.setString(2, p.targetUuid().toString());
+            ps.setString(3, p.targetName());
+            if (p.actorUuid() != null) {
+                ps.setString(4, p.actorUuid().toString());
+            } else {
+                ps.setNull(4, Types.VARCHAR);
+            }
+            ps.setString(5, p.actorName());
+            if (p.reasonId() != null) {
+                ps.setInt(6, p.reasonId());
+            } else {
+                ps.setNull(6, Types.INTEGER);
+            }
+            ps.setString(7, p.reason());
+            ps.setLong(8, p.durationMillis());
+            ps.setLong(9, p.createdAt());
+            if (p.expiresAt() != null) {
+                ps.setLong(10, p.expiresAt());
+            } else {
+                ps.setNull(10, Types.BIGINT);
+            }
+            if (p.discordThreadId() != null) {
+                ps.setString(11, p.discordThreadId());
+            } else {
+                ps.setNull(11, Types.VARCHAR);
+            }
+
+            ps.executeUpdate();
+            try (ResultSet keys = ps.getGeneratedKeys()) {
+                if (keys.next()) {
+                    return p.withId(keys.getLong(1));
+                }
+            }
+        }
+        throw new SQLException("Konnte keine generierte Punishment-ID aus der Datenbank lesen.");
+    }
+
+    public Optional<Punishment> findById(long id) throws SQLException {
+        String sql = "SELECT * FROM moderation_punishments WHERE id = ? LIMIT 1";
+        try (Connection conn = db.getConnection(); PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setLong(1, id);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (rs.next()) {
+                    return Optional.of(mapRow(rs));
+                }
+            }
+        }
+        return Optional.empty();
+    }
+
+    public Optional<Punishment> findActivePunishment(UUID targetUuid, PunishmentType type, long nowMillis) throws SQLException {
+        String sql = """
+                SELECT * FROM moderation_punishments
+                WHERE target_uuid = ? AND type = ? AND active = 1
+                ORDER BY id DESC
+                LIMIT 1
+                """;
+        try (Connection conn = db.getConnection(); PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setString(1, targetUuid.toString());
+            ps.setString(2, type.name());
+            try (ResultSet rs = ps.executeQuery()) {
+                if (rs.next()) {
+                    Punishment punishment = mapRow(rs);
+                    if (punishment.isExpired(nowMillis)) {
+                        markExpired(punishment.id(), nowMillis);
+                        return Optional.empty();
+                    }
+                    return Optional.of(punishment);
+                }
+            }
+        }
+        return Optional.empty();
+    }
+
+    public Optional<Punishment> findActivePunishmentByName(String targetName, PunishmentType type, long nowMillis) throws SQLException {
+        String sql = """
+                SELECT * FROM moderation_punishments
+                WHERE LOWER(target_name) = LOWER(?) AND type = ? AND active = 1
+                ORDER BY id DESC
+                LIMIT 1
+                """;
+        try (Connection conn = db.getConnection(); PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setString(1, targetName);
+            ps.setString(2, type.name());
+            try (ResultSet rs = ps.executeQuery()) {
+                if (rs.next()) {
+                    Punishment punishment = mapRow(rs);
+                    if (punishment.isExpired(nowMillis)) {
+                        markExpired(punishment.id(), nowMillis);
+                        return Optional.empty();
+                    }
+                    return Optional.of(punishment);
+                }
+            }
+        }
+        return Optional.empty();
+    }
+
+    public List<Punishment> findHistory(UUID targetUuid, int limit) throws SQLException {
+        String sql = """
+                SELECT * FROM moderation_punishments
+                WHERE target_uuid = ?
+                ORDER BY id DESC
+                LIMIT ?
+                """;
+        List<Punishment> results = new ArrayList<>();
+        try (Connection conn = db.getConnection(); PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setString(1, targetUuid.toString());
+            ps.setInt(2, limit);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    results.add(mapRow(rs));
+                }
+            }
+        }
+        return results;
+    }
+
+    public List<String> findActiveTargetNames(PunishmentType type, long nowMillis) throws SQLException {
+        String sql = """
+                SELECT DISTINCT target_name FROM moderation_punishments
+                WHERE type = ? AND active = 1 AND (expires_at IS NULL OR expires_at = -1 OR expires_at > ?)
+                ORDER BY target_name ASC
+                LIMIT 100
+                """;
+        List<String> names = new ArrayList<>();
+        try (Connection conn = db.getConnection(); PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setString(1, type.name());
+            ps.setLong(2, nowMillis);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    names.add(rs.getString("target_name"));
+                }
+            }
+        }
+        return names;
+    }
+
+    public void markRemoved(long id, String actorName, long removedAt, String reason) throws SQLException {
+        String sql = """
+                UPDATE moderation_punishments
+                SET active = 0, removed_by = ?, removed_at = ?, removed_reason = ?
+                WHERE id = ?
+                """;
+        try (Connection conn = db.getConnection(); PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setString(1, actorName);
+            ps.setLong(2, removedAt);
+            if (reason != null && !reason.isBlank()) {
+                ps.setString(3, reason);
+            } else {
+                ps.setNull(3, Types.VARCHAR);
+            }
+            ps.setLong(4, id);
+            ps.executeUpdate();
+        }
+    }
+
+    public void markExpired(long id, long expiredAt) throws SQLException {
+        String sql = """
+                UPDATE moderation_punishments
+                SET active = 0, removed_by = 'System (Abgelaufen)', removed_at = ?
+                WHERE id = ? AND active = 1
+                """;
+        try (Connection conn = db.getConnection(); PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setLong(1, expiredAt);
+            ps.setLong(2, id);
+            ps.executeUpdate();
+        }
+    }
+
+    public void updateShortened(long id, String newReason, long newDurationMillis, long newExpiresAt, String actorName, long shortenedAt) throws SQLException {
+        String sql = """
+                UPDATE moderation_punishments
+                SET reason = ?, duration_millis = ?, expires_at = ?, shortened_by = ?, shortened_at = ?
+                WHERE id = ?
+                """;
+        try (Connection conn = db.getConnection(); PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setString(1, newReason);
+            ps.setLong(2, newDurationMillis);
+            ps.setLong(3, newExpiresAt);
+            ps.setString(4, actorName);
+            ps.setLong(5, shortenedAt);
+            ps.setLong(6, id);
+            ps.executeUpdate();
+        }
+    }
+
+    public void updateDiscordThreadId(long id, String threadId) throws SQLException {
+        String sql = "UPDATE moderation_punishments SET discord_thread_id = ? WHERE id = ?";
+        try (Connection conn = db.getConnection(); PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setString(1, threadId);
+            ps.setLong(2, id);
+            ps.executeUpdate();
+        }
+    }
+
+    // -------------------------------------------------------------------------
+    // Notify Settings
+    // -------------------------------------------------------------------------
+
+    public Optional<Boolean> getNotifySetting(UUID uuid) throws SQLException {
+        String sql = "SELECT notify_enabled FROM moderation_notify_settings WHERE uuid = ? LIMIT 1";
+        try (Connection conn = db.getConnection(); PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setString(1, uuid.toString());
+            try (ResultSet rs = ps.executeQuery()) {
+                if (rs.next()) {
+                    return Optional.of(rs.getInt("notify_enabled") != 0);
+                }
+            }
+        }
+        return Optional.empty();
+    }
+
+    public void setNotifySetting(UUID uuid, boolean enabled) throws SQLException {
+        String sql = db.isSqlite()
+                ? """
+                  INSERT INTO moderation_notify_settings (uuid, notify_enabled)
+                  VALUES (?, ?)
+                  ON CONFLICT(uuid) DO UPDATE SET notify_enabled = excluded.notify_enabled
+                  """
+                : """
+                  INSERT INTO moderation_notify_settings (uuid, notify_enabled)
+                  VALUES (?, ?)
+                  ON DUPLICATE KEY UPDATE notify_enabled = VALUES(notify_enabled)
+                  """;
+
+        try (Connection conn = db.getConnection(); PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setString(1, uuid.toString());
+            ps.setInt(2, enabled ? 1 : 0);
+            ps.executeUpdate();
+        }
+    }
+
+    // -------------------------------------------------------------------------
+    // Row Mapper
+    // -------------------------------------------------------------------------
+
+    private Punishment mapRow(ResultSet rs) throws SQLException {
+        String actorUuidStr = rs.getString("actor_uuid");
+        int reasonIdVal = rs.getInt("reason_id");
+        Integer reasonId = rs.wasNull() ? null : reasonIdVal;
+
+        long expiresAtVal = rs.getLong("expires_at");
+        Long expiresAt = rs.wasNull() ? null : expiresAtVal;
+
+        long removedAtVal = rs.getLong("removed_at");
+        Long removedAt = rs.wasNull() ? null : removedAtVal;
+
+        long shortenedAtVal = rs.getLong("shortened_at");
+        Long shortenedAt = rs.wasNull() ? null : shortenedAtVal;
+
+        return new Punishment(
+                rs.getLong("id"),
+                PunishmentType.valueOf(rs.getString("type")),
+                UUID.fromString(rs.getString("target_uuid")),
+                rs.getString("target_name"),
+                actorUuidStr != null ? UUID.fromString(actorUuidStr) : null,
+                rs.getString("actor_name"),
+                reasonId,
+                rs.getString("reason"),
+                rs.getLong("duration_millis"),
+                rs.getLong("created_at"),
+                expiresAt,
+                rs.getInt("active") != 0,
+                rs.getString("removed_by"),
+                removedAt,
+                rs.getString("removed_reason"),
+                rs.getString("shortened_by"),
+                shortenedAt,
+                rs.getString("discord_thread_id")
+        );
+    }
+}

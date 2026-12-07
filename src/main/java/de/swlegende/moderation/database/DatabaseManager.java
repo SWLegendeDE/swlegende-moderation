@@ -1,0 +1,195 @@
+package de.swlegende.moderation.database;
+
+import com.zaxxer.hikari.HikariConfig;
+import com.zaxxer.hikari.HikariDataSource;
+import de.swlegende.moderation.config.ConfigManager;
+import org.slf4j.Logger;
+
+import java.nio.file.Path;
+import java.sql.Connection;
+import java.sql.SQLException;
+import java.sql.Statement;
+
+/**
+ * Verwaltet die Datenbankverbindung via HikariCP für SQLite sowie MySQL / MariaDB.
+ */
+public class DatabaseManager {
+
+    private final ConfigManager config;
+    private final Logger logger;
+
+    private HikariDataSource dataSource;
+    private boolean sqlite;
+
+    public DatabaseManager(ConfigManager config, Logger logger) {
+        this.config = config;
+        this.logger = logger;
+    }
+
+    public void initialize() throws SQLException {
+        String type = config.getDatabaseType();
+        HikariConfig hikari = new HikariConfig();
+        hikari.setPoolName("SWLegende-Moderation-Pool");
+
+        if (type.equals("mysql") || type.equals("mariadb")) {
+            this.sqlite = false;
+            try {
+                Class.forName("org.mariadb.jdbc.Driver");
+            } catch (ClassNotFoundException ex) {
+                throw new SQLException("MariaDB/MySQL JDBC-Treiber konnte nicht geladen werden.", ex);
+            }
+            String jdbcUrl = String.format(
+                    "jdbc:mariadb://%s:%d/%s?useUnicode=true&characterEncoding=utf8&sslMode=%s",
+                    config.getMysqlHost(),
+                    config.getMysqlPort(),
+                    config.getMysqlDatabase(),
+                    config.isMysqlUseSsl() ? "trust" : "disable"
+            );
+            hikari.setJdbcUrl(jdbcUrl);
+            hikari.setDriverClassName("org.mariadb.jdbc.Driver");
+            hikari.setUsername(config.getMysqlUsername());
+            hikari.setPassword(config.getMysqlPassword());
+            hikari.setMaximumPoolSize(Math.max(2, config.getMysqlPoolSize()));
+            hikari.setMinimumIdle(2);
+            hikari.setConnectionTimeout(10_000L);
+            hikari.setIdleTimeout(300_000L);
+            hikari.setMaxLifetime(600_000L);
+            logger.info("Verbinde mit MySQL/MariaDB Datenbank {}:{}/{} ...",
+                    config.getMysqlHost(), config.getMysqlPort(), config.getMysqlDatabase());
+        } else {
+            this.sqlite = true;
+            try {
+                Class.forName("org.sqlite.JDBC");
+            } catch (ClassNotFoundException ex) {
+                throw new SQLException("SQLite JDBC-Treiber konnte nicht geladen werden.", ex);
+            }
+            Path dbPath = config.getDataDirectory().resolve(config.getSqliteFile());
+            hikari.setJdbcUrl("jdbc:sqlite:" + dbPath.toAbsolutePath());
+            hikari.setDriverClassName("org.sqlite.JDBC");
+            hikari.setMaximumPoolSize(1);
+            hikari.setConnectionTestQuery("SELECT 1");
+            hikari.setConnectionInitSql("PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA busy_timeout=5000;");
+            logger.info("Nutze lokale SQLite-Datenbank unter {}", dbPath.toAbsolutePath());
+        }
+
+        this.dataSource = new HikariDataSource(hikari);
+        createSchema();
+    }
+
+    private void createSchema() throws SQLException {
+        try (Connection conn = getConnection(); Statement stmt = conn.createStatement()) {
+            stmt.executeUpdate("""
+                    CREATE TABLE IF NOT EXISTS moderation_players (
+                        uuid VARCHAR(36) PRIMARY KEY,
+                        username VARCHAR(32) NOT NULL,
+                        last_ip VARCHAR(45),
+                        last_seen BIGINT NOT NULL
+                    )
+                    """);
+
+            if (sqlite) {
+                stmt.executeUpdate("""
+                        CREATE TABLE IF NOT EXISTS moderation_punishments (
+                            id INTEGER PRIMARY KEY AUTOINCREMENT,
+                            type VARCHAR(16) NOT NULL,
+                            target_uuid VARCHAR(36) NOT NULL,
+                            target_name VARCHAR(32) NOT NULL,
+                            actor_uuid VARCHAR(36),
+                            actor_name VARCHAR(32) NOT NULL,
+                            reason_id INTEGER,
+                            reason VARCHAR(255) NOT NULL,
+                            duration_millis BIGINT NOT NULL,
+                            created_at BIGINT NOT NULL,
+                            expires_at BIGINT,
+                            active INTEGER NOT NULL DEFAULT 1,
+                            removed_by VARCHAR(32),
+                            removed_at BIGINT,
+                            removed_reason VARCHAR(255),
+                            shortened_by VARCHAR(32),
+                            shortened_at BIGINT,
+                            discord_thread_id VARCHAR(32)
+                        )
+                        """);
+                stmt.executeUpdate("""
+                        CREATE TABLE IF NOT EXISTS moderation_notify_settings (
+                            uuid VARCHAR(36) PRIMARY KEY,
+                            notify_enabled INTEGER NOT NULL DEFAULT 1
+                        )
+                        """);
+            } else {
+                stmt.executeUpdate("""
+                        CREATE TABLE IF NOT EXISTS moderation_punishments (
+                            id BIGINT AUTO_INCREMENT PRIMARY KEY,
+                            type VARCHAR(16) NOT NULL,
+                            target_uuid VARCHAR(36) NOT NULL,
+                            target_name VARCHAR(32) NOT NULL,
+                            actor_uuid VARCHAR(36),
+                            actor_name VARCHAR(32) NOT NULL,
+                            reason_id INT,
+                            reason VARCHAR(255) NOT NULL,
+                            duration_millis BIGINT NOT NULL,
+                            created_at BIGINT NOT NULL,
+                            expires_at BIGINT,
+                            active TINYINT(1) NOT NULL DEFAULT 1,
+                            removed_by VARCHAR(32),
+                            removed_at BIGINT,
+                            removed_reason VARCHAR(255),
+                            shortened_by VARCHAR(32),
+                            shortened_at BIGINT,
+                            discord_thread_id VARCHAR(32)
+                        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
+                        """);
+                stmt.executeUpdate("""
+                        CREATE TABLE IF NOT EXISTS moderation_notify_settings (
+                            uuid VARCHAR(36) PRIMARY KEY,
+                            notify_enabled TINYINT(1) NOT NULL DEFAULT 1
+                        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
+                        """);
+            }
+
+            createIndexSafely(stmt, "idx_players_username", "moderation_players (username)");
+            createIndexSafely(stmt, "idx_punishments_lookup", "moderation_punishments (target_uuid, type, active)");
+            createIndexSafely(stmt, "idx_punishments_active_type", "moderation_punishments (type, active)");
+        }
+    }
+
+    private void createIndexSafely(Statement stmt, String indexName, String target) {
+        try {
+            if (sqlite) {
+                stmt.executeUpdate("CREATE INDEX IF NOT EXISTS " + indexName + " ON " + target);
+            } else {
+                stmt.executeUpdate("CREATE INDEX " + indexName + " ON " + target);
+            }
+        } catch (SQLException ignored) {
+            // Index existiert bereits auf MySQL/MariaDB
+        }
+    }
+
+    public Connection getConnection() throws SQLException {
+        if (dataSource == null || dataSource.isClosed()) {
+            throw new SQLException("Datenbankverbindung ist nicht initialisiert.");
+        }
+        return dataSource.getConnection();
+    }
+
+    public boolean isSqlite() {
+        return sqlite;
+    }
+
+    public boolean isHealthy() {
+        if (dataSource == null || dataSource.isClosed()) {
+            return false;
+        }
+        try (Connection conn = dataSource.getConnection()) {
+            return conn.isValid(3);
+        } catch (SQLException ex) {
+            return false;
+        }
+    }
+
+    public void close() {
+        if (dataSource != null && !dataSource.isClosed()) {
+            dataSource.close();
+        }
+    }
+}

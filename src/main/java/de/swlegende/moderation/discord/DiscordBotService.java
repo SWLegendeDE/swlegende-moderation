@@ -1,0 +1,422 @@
+package de.swlegende.moderation.discord;
+
+import de.swlegende.moderation.config.ConfigManager;
+import de.swlegende.moderation.database.PunishmentRepository;
+import de.swlegende.moderation.model.Punishment;
+import de.swlegende.moderation.model.PunishmentType;
+import de.swlegende.moderation.util.DurationUtil;
+import net.dv8tion.jda.api.EmbedBuilder;
+import net.dv8tion.jda.api.JDA;
+import net.dv8tion.jda.api.JDABuilder;
+import net.dv8tion.jda.api.entities.Activity;
+import net.dv8tion.jda.api.entities.MessageEmbed;
+import net.dv8tion.jda.api.entities.channel.concrete.TextChannel;
+import net.dv8tion.jda.api.entities.channel.concrete.ThreadChannel;
+import net.dv8tion.jda.api.requests.GatewayIntent;
+import org.slf4j.Logger;
+
+import java.awt.Color;
+import java.sql.SQLException;
+import java.time.Instant;
+import java.util.EnumSet;
+import java.util.concurrent.ExecutorService;
+
+/**
+ * Integrierter Discord-Bot (JDA) direkt im Velocity-Plugin.
+ *
+ * Bildet das gesamte Discord-Logging exakt nach den Screenshots ab:
+ * 1. Erstellt pro Ban/Mute einen Thread im jeweiligen Thread-Kanal ("Spieler-Timestamp")
+ *    und postet darin das ausführliche Ban- bzw. Mute-Embed mit SWLegende-Branding und Spielerkopf.
+ * 2. Postet kompakte farbige Log-Embeds im Ban-Log- bzw. Mute-Log-Kanal:
+ *    - Rot (#FF0000): Ban / Mute
+ *    - Grün (#00FF00): Unban / Unmute
+ *    - Gelb (#FFCC00): Verkürzung (Shorten)
+ * 3. Postet Updates bei Verkürzung oder Aufhebung zusätzlich direkt in den zugehörigen Fall-Thread.
+ */
+public class DiscordBotService {
+
+    private static final Color COLOR_BAN_EMBED = new Color(0xE53935);
+    private static final Color COLOR_MUTE_EMBED = new Color(0x0033FF);
+    private static final Color COLOR_LOG_PUNISH = new Color(0xFF0000);
+    private static final Color COLOR_LOG_REMOVE = new Color(0x00FF00);
+    private static final Color COLOR_LOG_SHORTEN = new Color(0xFFCC00);
+
+    private final ConfigManager config;
+    private final PunishmentRepository repository;
+    private final ExecutorService executor;
+    private final Logger logger;
+
+    private volatile JDA jda;
+    private volatile String statusMessage = "Nicht gestartet";
+
+    public DiscordBotService(
+            ConfigManager config,
+            PunishmentRepository repository,
+            ExecutorService executor,
+            Logger logger
+    ) {
+        this.config = config;
+        this.repository = repository;
+        this.executor = executor;
+        this.logger = logger;
+    }
+
+    public synchronized void start() {
+        shutdown();
+
+        if (!config.isDiscordEnabled()) {
+            statusMessage = "Deaktiviert (discord.enabled=false)";
+            logger.info("Discord-Bot ist in der config.yml deaktiviert.");
+            return;
+        }
+
+        String token = config.getDiscordBotToken();
+        if (token.isEmpty() || token.equalsIgnoreCase("DEIN_DISCORD_BOT_TOKEN_HIER")) {
+            statusMessage = "Kein Bot-Token konfiguriert";
+            logger.warn("Discord-Bot wurde nicht gestartet: Bitte trage deinen Bot-Token in config.yml unter 'discord.bot-token' ein!");
+            return;
+        }
+
+        try {
+            statusMessage = "Verbinde...";
+            JDA built = JDABuilder.createLight(token, EnumSet.noneOf(GatewayIntent.class))
+                    .setActivity(resolveActivity())
+                    .build();
+            built.awaitReady();
+            this.jda = built;
+            this.statusMessage = "Verbunden als " + built.getSelfUser().getAsTag();
+            logger.info("Discord-Bot erfolgreich verbunden als {}!", built.getSelfUser().getAsTag());
+        } catch (Exception ex) {
+            this.jda = null;
+            this.statusMessage = "Fehler: " + ex.getMessage();
+            logger.error("Discord-Bot konnte nicht gestartet werden: {}", ex.getMessage());
+        }
+    }
+
+    public synchronized void shutdown() {
+        if (jda != null) {
+            try {
+                jda.shutdownNow();
+            } catch (Exception ex) {
+                logger.warn("Fehler beim Herunterfahren des Discord-Bots: {}", ex.getMessage());
+            } finally {
+                jda = null;
+                statusMessage = "Gestoppt";
+            }
+        }
+    }
+
+    public boolean isConnected() {
+        return jda != null && jda.getStatus() == JDA.Status.CONNECTED;
+    }
+
+    public String getStatusMessage() {
+        return statusMessage;
+    }
+
+    private Activity resolveActivity() {
+        String text = config.getDiscordActivityText();
+        return switch (config.getDiscordActivityType()) {
+            case "PLAYING" -> Activity.playing(text);
+            case "LISTENING" -> Activity.listening(text);
+            case "COMPETING" -> Activity.competing(text);
+            default -> Activity.watching(text);
+        };
+    }
+
+    // -------------------------------------------------------------------------
+    // Ban & Mute Logging
+    // -------------------------------------------------------------------------
+
+    public void logPunishmentCreated(Punishment punishment) {
+        JDA current = this.jda;
+        if (current == null) {
+            return;
+        }
+
+        // 1. Thread erstellen & ausführliches Embed senden (Screenshots 3, 4, 5)
+        String threadChannelId = punishment.type() == PunishmentType.BAN
+                ? config.getDiscordBanThreadsChannelId()
+                : config.getDiscordMuteThreadsChannelId();
+
+        TextChannel threadParent = resolveTextChannel(current, threadChannelId, "Thread-Kanal");
+        if (threadParent != null) {
+            String threadName = buildThreadName(punishment);
+            MessageEmbed detailedEmbed = buildDetailedPunishmentEmbed(punishment);
+
+            threadParent.createThreadChannel(threadName).queue(
+                    thread -> {
+                        thread.sendMessageEmbeds(detailedEmbed).queue(
+                                null,
+                                err -> logger.warn("Konnte Detail-Embed nicht in Thread {} senden: {}", thread.getId(), err.getMessage())
+                        );
+                        executor.execute(() -> {
+                            try {
+                                repository.updateDiscordThreadId(punishment.id(), thread.getId());
+                            } catch (SQLException ex) {
+                                logger.error("Konnte Discord-Thread-ID für #{} nicht speichern", punishment.id(), ex);
+                            }
+                        });
+                    },
+                    err -> logger.warn("Konnte Discord-Thread '{}' in Kanal {} nicht erstellen: {}",
+                            threadName, threadChannelId, err.getMessage())
+            );
+        }
+
+        // 2. Kompakten Log-Eintrag senden (Screenshots 6 & 7)
+        String logChannelId = punishment.type() == PunishmentType.BAN
+                ? config.getDiscordBanLogChannelId()
+                : config.getDiscordMuteLogChannelId();
+
+        TextChannel logChannel = resolveTextChannel(current, logChannelId, "Log-Kanal");
+        if (logChannel != null) {
+            String actionVerb = punishment.type() == PunishmentType.BAN ? "banned" : "muted";
+            String line = String.format("%s %s %s [%s, %s]",
+                    punishment.actorName(),
+                    actionVerb,
+                    punishment.targetName(),
+                    punishment.reason(),
+                    DurationUtil.formatDuration(punishment.durationMillis()));
+
+            MessageEmbed compact = new EmbedBuilder()
+                    .setColor(COLOR_LOG_PUNISH)
+                    .setDescription(line)
+                    .build();
+
+            logChannel.sendMessageEmbeds(compact).queue(
+                    null,
+                    err -> logger.warn("Konnte Log-Embed nicht in Kanal {} senden: {}", logChannelId, err.getMessage())
+            );
+        }
+    }
+
+    public void logPunishmentRemoved(Punishment punishment, String actorName, String removeReason) {
+        JDA current = this.jda;
+        if (current == null) {
+            return;
+        }
+
+        // 1. Kompaktes grünes Log-Embed (Screenshots 6 & 7)
+        String logChannelId = punishment.type() == PunishmentType.BAN
+                ? config.getDiscordBanLogChannelId()
+                : config.getDiscordMuteLogChannelId();
+
+        TextChannel logChannel = resolveTextChannel(current, logChannelId, "Log-Kanal");
+        if (logChannel != null) {
+            String actionVerb = punishment.type() == PunishmentType.BAN ? "unbanned" : "unmuted";
+            String line = String.format("%s %s %s", actorName, actionVerb, punishment.targetName());
+            MessageEmbed compact = new EmbedBuilder()
+                    .setColor(COLOR_LOG_REMOVE)
+                    .setDescription(line)
+                    .build();
+            logChannel.sendMessageEmbeds(compact).queue(
+                    null,
+                    err -> logger.warn("Konnte Unban/Unmute-Log nicht in Kanal {} senden: {}", logChannelId, err.getMessage())
+            );
+        }
+
+        // 2. Update in bestehenden Fall-Thread posten (falls vorhanden)
+        postThreadUpdate(current, punishment.discordThreadId(), buildRemovedThreadEmbed(punishment, actorName, removeReason), config.isDiscordArchiveOnRemove());
+    }
+
+    public void logPunishmentShortened(Punishment shortened, String actorName) {
+        JDA current = this.jda;
+        if (current == null) {
+            return;
+        }
+
+        // 1. Kompaktes gelbes Log-Embed (Screenshot 7)
+        String logChannelId = shortened.type() == PunishmentType.BAN
+                ? config.getDiscordBanLogChannelId()
+                : config.getDiscordMuteLogChannelId();
+
+        TextChannel logChannel = resolveTextChannel(current, logChannelId, "Log-Kanal");
+        if (logChannel != null) {
+            String noun = shortened.type() == PunishmentType.BAN ? "ban" : "mute";
+            String line = String.format("%s shortened %s of %s [%s, %s]",
+                    actorName,
+                    noun,
+                    shortened.targetName(),
+                    shortened.reason(),
+                    DurationUtil.formatDuration(shortened.durationMillis()));
+
+            MessageEmbed compact = new EmbedBuilder()
+                    .setColor(COLOR_LOG_SHORTEN)
+                    .setDescription(line)
+                    .build();
+            logChannel.sendMessageEmbeds(compact).queue(
+                    null,
+                    err -> logger.warn("Konnte Shorten-Log nicht in Kanal {} senden: {}", logChannelId, err.getMessage())
+            );
+        }
+
+        // 2. Update in bestehenden Fall-Thread posten (falls vorhanden)
+        postThreadUpdate(current, shortened.discordThreadId(), buildShortenedThreadEmbed(shortened, actorName), false);
+    }
+
+    // -------------------------------------------------------------------------
+    // Embed Builders (Exaktes Layout nach Screenshots 4 & 5)
+    // -------------------------------------------------------------------------
+
+    private MessageEmbed buildDetailedPunishmentEmbed(Punishment p) {
+        String brandName = config.getDiscordBrandName();
+        String footerText = config.getDiscordFooterText();
+        String iconUrl = nullableUrl(config.getDiscordBrandIconUrl());
+        String avatarUrl = buildAvatarUrl(p);
+
+        String createdFormatted = DurationUtil.formatTimestamp(p.createdAt(), config.getZoneId());
+        String expiresFormatted = p.isPermanent()
+                ? "Permanent"
+                : DurationUtil.formatTimestamp(p.expiresAt(), config.getZoneId());
+
+        EmbedBuilder eb = new EmbedBuilder();
+        eb.setAuthor(brandName, null, iconUrl);
+        if (avatarUrl != null) {
+            eb.setThumbnail(avatarUrl);
+        }
+
+        if (p.type() == PunishmentType.BAN) {
+            eb.setColor(COLOR_BAN_EMBED);
+            eb.setTitle("Ban");
+            eb.setDescription("Alle Informationen über diesen Ban");
+            eb.addField("Verbannt", p.targetName(), true);
+            eb.addField("Verbannt von", p.actorName(), true);
+            eb.addField("Grund", p.reason(), true);
+            eb.addField("BanID", "#" + p.id(), true);
+            eb.addField("Verbannt bis", expiresFormatted, true);
+            eb.addField("Verbannt am", createdFormatted, true);
+        } else {
+            eb.setColor(COLOR_MUTE_EMBED);
+            eb.setTitle("Mute");
+            eb.setDescription("Alle Informationen über diesen Mute");
+            eb.addField("Stummgeschaltet", p.targetName(), true);
+            eb.addField("Stummgeschaltet von", p.actorName(), true);
+            eb.addField("Grund", p.reason(), true);
+            eb.addField("MuteID", "#" + p.id(), true);
+            eb.addField("Stummgeschaltet bis", expiresFormatted, true);
+            eb.addField("Stummgeschaltet am", createdFormatted, true);
+        }
+
+        eb.setFooter(footerText, iconUrl);
+        eb.setTimestamp(Instant.ofEpochMilli(p.createdAt()));
+        return eb.build();
+    }
+
+    private MessageEmbed buildRemovedThreadEmbed(Punishment p, String actorName, String removeReason) {
+        String brandName = config.getDiscordBrandName();
+        String footerText = config.getDiscordFooterText();
+        String iconUrl = nullableUrl(config.getDiscordBrandIconUrl());
+        boolean isBan = p.type() == PunishmentType.BAN;
+        long now = System.currentTimeMillis();
+
+        EmbedBuilder eb = new EmbedBuilder()
+                .setColor(COLOR_LOG_REMOVE)
+                .setAuthor(brandName, null, iconUrl)
+                .setTitle(isBan ? "Unban" : "Unmute")
+                .setDescription(isBan ? "Dieser Ban wurde aufgehoben" : "Dieser Mute wurde aufgehoben")
+                .addField("Spieler", p.targetName(), true)
+                .addField("Aufgehoben von", actorName, true)
+                .addField(isBan ? "BanID" : "MuteID", "#" + p.id(), true);
+
+        if (removeReason != null && !removeReason.isBlank()) {
+            eb.addField("Notiz", removeReason, false);
+        }
+
+        eb.setFooter(footerText, iconUrl);
+        eb.setTimestamp(Instant.ofEpochMilli(now));
+        return eb.build();
+    }
+
+    private MessageEmbed buildShortenedThreadEmbed(Punishment p, String actorName) {
+        String brandName = config.getDiscordBrandName();
+        String footerText = config.getDiscordFooterText();
+        String iconUrl = nullableUrl(config.getDiscordBrandIconUrl());
+        boolean isBan = p.type() == PunishmentType.BAN;
+        long now = p.shortenedAt() != null ? p.shortenedAt() : System.currentTimeMillis();
+
+        return new EmbedBuilder()
+                .setColor(COLOR_LOG_SHORTEN)
+                .setAuthor(brandName, null, iconUrl)
+                .setTitle(isBan ? "Ban verkürzt" : "Mute verkürzt")
+                .setDescription("Die Strafdauer wurde angepasst")
+                .addField("Spieler", p.targetName(), true)
+                .addField("Verkürzt von", actorName, true)
+                .addField("Neuer Grund", p.reason(), true)
+                .addField(isBan ? "BanID" : "MuteID", "#" + p.id(), true)
+                .addField("Neue Dauer", DurationUtil.formatDuration(p.durationMillis()), true)
+                .addField("Neu bis", DurationUtil.formatTimestamp(p.expiresAt(), config.getZoneId()), true)
+                .setFooter(footerText, iconUrl)
+                .setTimestamp(Instant.ofEpochMilli(now))
+                .build();
+    }
+
+    private void postThreadUpdate(JDA current, String threadId, MessageEmbed embed, boolean archiveAfter) {
+        if (threadId == null || threadId.isBlank()) {
+            return;
+        }
+        ThreadChannel thread = current.getThreadChannelById(threadId);
+        if (thread == null) {
+            return;
+        }
+        Runnable send = () -> thread.sendMessageEmbeds(embed).queue(
+                msg -> {
+                    if (archiveAfter) {
+                        thread.getManager().setArchived(true).queue(null, err -> {});
+                    }
+                },
+                err -> logger.warn("Konnte Thread-Update nicht in Thread {} senden: {}", threadId, err.getMessage())
+        );
+
+        if (thread.isArchived()) {
+            thread.getManager().setArchived(false).queue(v -> send.run(), err -> {});
+        } else {
+            send.run();
+        }
+    }
+
+    private TextChannel resolveTextChannel(JDA current, String rawId, String label) {
+        if (rawId == null || rawId.isBlank() || rawId.startsWith("DEINE_")) {
+            return null;
+        }
+        try {
+            TextChannel channel = current.getTextChannelById(rawId);
+            if (channel == null) {
+                logger.warn("Discord {} mit ID '{}' wurde nicht gefunden (Bot-Zugriff prüfen!).", label, rawId);
+            }
+            return channel;
+        } catch (NumberFormatException ex) {
+            logger.warn("Ungültige Discord Channel-ID '{}' für {}.", rawId, label);
+            return null;
+        }
+    }
+
+    private String buildThreadName(Punishment p) {
+        String name = config.getDiscordThreadNameFormat()
+                .replace("{player}", p.targetName())
+                .replace("{timestamp}", String.valueOf(p.createdAt()))
+                .replace("{id}", String.valueOf(p.id()))
+                .replace("{type}", p.type().name().toLowerCase());
+        // Discord Thread-Namen sind auf 100 Zeichen begrenzt
+        return name.length() > 100 ? name.substring(0, 100) : name;
+    }
+
+    private String buildAvatarUrl(Punishment p) {
+        String template = config.getDiscordAvatarUrlTemplate();
+        if (template.isBlank()) {
+            return null;
+        }
+        return template
+                .replace("{uuid}", p.targetUuid().toString().replace("-", ""))
+                .replace("{name}", p.targetName());
+    }
+
+    private static String nullableUrl(String url) {
+        if (url == null || url.isBlank()) {
+            return null;
+        }
+        if (url.startsWith("http://") || url.startsWith("https://")) {
+            return url;
+        }
+        return null;
+    }
+}
