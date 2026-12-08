@@ -47,6 +47,7 @@ public class DiscordBotService {
     private final Logger logger;
 
     private volatile JDA jda;
+    private volatile String activeToken = "";
     private volatile String statusMessage = "Nicht gestartet";
 
     public DiscordBotService(
@@ -59,6 +60,27 @@ public class DiscordBotService {
         this.repository = repository;
         this.executor = executor;
         this.logger = logger;
+    }
+
+    /**
+     * Lädt die Discord-Konfiguration neu, ohne eine bestehende, funktionierende Verbindung
+     * unnötig zu trennen (nur bei Token-Änderung oder getrenntem Bot wird neu verbunden).
+     */
+    public synchronized void reload() {
+        if (!config.isDiscordEnabled()) {
+            shutdown();
+            statusMessage = "Deaktiviert (discord.enabled=false)";
+            return;
+        }
+        String newToken = config.getDiscordBotToken();
+        if (isConnected() && newToken.equals(activeToken)) {
+            try {
+                jda.getPresence().setActivity(resolveActivity());
+            } catch (Exception ignored) {
+            }
+            return;
+        }
+        start();
     }
 
     public synchronized void start() {
@@ -84,10 +106,12 @@ public class DiscordBotService {
                     .build();
             built.awaitReady();
             this.jda = built;
+            this.activeToken = token;
             this.statusMessage = "Verbunden als " + built.getSelfUser().getAsTag();
             logger.info("Discord-Bot erfolgreich verbunden als {}!", built.getSelfUser().getAsTag());
         } catch (Exception ex) {
             this.jda = null;
+            this.activeToken = "";
             this.statusMessage = "Fehler: " + ex.getMessage();
             logger.error("Discord-Bot konnte nicht gestartet werden: {}", ex.getMessage());
         }
@@ -101,6 +125,7 @@ public class DiscordBotService {
                 logger.warn("Fehler beim Herunterfahren des Discord-Bots: {}", ex.getMessage());
             } finally {
                 jda = null;
+                activeToken = "";
                 statusMessage = "Gestoppt";
             }
         }

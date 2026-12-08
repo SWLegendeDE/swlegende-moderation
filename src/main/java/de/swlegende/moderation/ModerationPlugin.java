@@ -148,10 +148,10 @@ public class ModerationPlugin {
         executor.execute(() -> {
             try {
                 configManager.load();
-                discordBotService.start();
+                discordBotService.reload();
                 moderationService.refreshActiveNameCachesAsync();
                 requester.sendMessage(messageService.success(
-                        "Konfiguration & Discord-Bot erfolgreich neu geladen! (Bot-Status: " + discordBotService.getStatusMessage() + ")"
+                        "Konfiguration erfolgreich neu geladen! (Discord-Bot: " + discordBotService.getStatusMessage() + ")"
                 ));
             } catch (Exception ex) {
                 logger.error("Fehler beim Neuladen der Konfiguration", ex);
