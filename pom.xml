@@ -40,6 +40,14 @@
             <scope>provided</scope>
         </dependency>
 
+        <!-- LuckPerms API (provided by LuckPerms Velocity plugin at runtime) -->
+        <dependency>
+            <groupId>net.luckperms</groupId>
+            <artifactId>api</artifactId>
+            <version>5.4</version>
+            <scope>provided</scope>
+        </dependency>
+
         <!-- Embedded Discord Bot (JDA without voice/opus dependencies) -->
         <dependency>
             <groupId>net.dv8tion</groupId>

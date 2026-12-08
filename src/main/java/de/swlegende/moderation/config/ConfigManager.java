@@ -221,6 +221,26 @@ public class ConfigManager {
         return getString("discord.channels.kick-log-channel-id", "").trim();
     }
 
+    public String getDiscordRankLogChannelId() {
+        return getString("discord.channels.rank-log-channel-id", "").trim();
+    }
+
+    public Map<String, String> getDiscordRankColors() {
+        Object sectionObj = getPath("discord.rank-colors");
+        Map<String, String> result = new HashMap<>();
+        if (sectionObj instanceof Map<?, ?> map) {
+            for (Map.Entry<?, ?> entry : map.entrySet()) {
+                if (entry.getKey() != null && entry.getValue() != null) {
+                    result.put(
+                            String.valueOf(entry.getKey()).trim().toLowerCase(Locale.ROOT),
+                            String.valueOf(entry.getValue()).trim()
+                    );
+                }
+            }
+        }
+        return result;
+    }
+
     public String getDiscordThreadNameFormat() {
         return getString("discord.threads.name-format", "{player}-{timestamp}");
     }

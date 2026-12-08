@@ -299,6 +299,25 @@ public class DiscordBotService {
         }
     }
 
+    public void logRankChange(String description, Color rankColor) {
+        JDA current = this.jda;
+        if (current == null) {
+            return;
+        }
+        String logChannelId = config.getDiscordRankLogChannelId();
+        TextChannel logChannel = resolveTextChannel(current, logChannelId, "Rang-Log-Kanal");
+        if (logChannel != null) {
+            MessageEmbed embed = new EmbedBuilder()
+                    .setColor(rankColor != null ? rankColor : new Color(0x95A5A6))
+                    .setDescription(description)
+                    .build();
+            logChannel.sendMessageEmbeds(embed).queue(
+                    null,
+                    err -> logger.warn("Konnte Rang-Log nicht in Kanal {} senden: {}", logChannelId, err.getMessage())
+            );
+        }
+    }
+
     // -------------------------------------------------------------------------
     // Embed Builders (Exaktes Layout nach Screenshots 4 & 5)
     // -------------------------------------------------------------------------

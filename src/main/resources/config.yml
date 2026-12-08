@@ -91,6 +91,33 @@ discord:
     mute-log-channel-id: "1579440931902324806"
     # Kanal für die kompakten Kick-Logs (Orange = Kick):
     kick-log-channel-id: "1579440935841038417"
+    # Kanal für den LuckPerms Rang-Log (Embed-Farbe links = Farbe des Rangs):
+    rank-log-channel-id: "1579440938705752064"
+
+  # Embed-Farben (Hex) für den LuckPerms Rang-Log (Fallback: Farbe aus LuckPerms-Prefix)
+  rank-colors:
+    owner: "#AA0000"
+    administrator: "#FF3838"
+    admin: "#FF3838"
+    manager: "#E53935"
+    seniordeveloper: "#00C6FF"
+    developer: "#00BCD4"
+    juniordeveloper: "#26C6DA"
+    seniormoderator: "#F93434"
+    moderator: "#FF5252"
+    supporter: "#FF7043"
+    seniorcontent: "#E91E63"
+    content: "#EC407A"
+    juniorcontent: "#F06292"
+    builder: "#2ECC71"
+    juniorbuilder: "#58D68D"
+    premium+: "#FFD700"
+    premiumplus: "#FFD700"
+    premium: "#F1C40F"
+    vip: "#F39C12"
+    creator: "#9B59B6"
+    youtuber: "#9B59B6"
+    default: "#95A5A6"
 
   # Thread-Einstellungen
   threads:

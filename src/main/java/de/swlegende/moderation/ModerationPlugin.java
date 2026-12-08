@@ -6,6 +6,7 @@ import com.velocitypowered.api.command.CommandSource;
 import com.velocitypowered.api.event.Subscribe;
 import com.velocitypowered.api.event.proxy.ProxyInitializeEvent;
 import com.velocitypowered.api.event.proxy.ProxyShutdownEvent;
+import com.velocitypowered.api.plugin.Dependency;
 import com.velocitypowered.api.plugin.Plugin;
 import com.velocitypowered.api.plugin.annotation.DataDirectory;
 import com.velocitypowered.api.proxy.ProxyServer;
@@ -14,6 +15,7 @@ import de.swlegende.moderation.config.ConfigManager;
 import de.swlegende.moderation.database.DatabaseManager;
 import de.swlegende.moderation.database.PunishmentRepository;
 import de.swlegende.moderation.discord.DiscordBotService;
+import de.swlegende.moderation.listener.LuckPermsRankLogListener;
 import de.swlegende.moderation.listener.ModerationListener;
 import de.swlegende.moderation.service.MessageService;
 import de.swlegende.moderation.service.ModerationService;
@@ -35,7 +37,8 @@ import java.util.concurrent.TimeUnit;
         version = "1.0.0",
         description = "Professionelles Bann-, Mute- und Moderationssystem mit integriertem Discord-Bot für SWLegende.de",
         url = "https://www.swlegende.de",
-        authors = {"SWLegende.de"}
+        authors = {"SWLegende.de"},
+        dependencies = {@Dependency(id = "luckperms", optional = true)}
 )
 public class ModerationPlugin {
 
@@ -52,6 +55,7 @@ public class ModerationPlugin {
     private PlayerResolver playerResolver;
     private DiscordBotService discordBotService;
     private ModerationService moderationService;
+    private LuckPermsRankLogListener rankLogListener;
 
     @Inject
     public ModerationPlugin(ProxyServer server, Logger logger, @DataDirectory Path dataDirectory) {
@@ -93,6 +97,10 @@ public class ModerationPlugin {
             server.getEventManager().register(this, new ModerationListener(
                     configManager, repository, moderationService, messageService, notifyService, executor, logger
             ));
+
+            // LuckPerms Rang-Log-Listener registrieren
+            this.rankLogListener = new LuckPermsRankLogListener(configManager, discordBotService, logger);
+            this.rankLogListener.register();
 
             // Commands registrieren
             registerCommands();
@@ -167,6 +175,9 @@ public class ModerationPlugin {
     @Subscribe
     public void onProxyShutdown(ProxyShutdownEvent event) {
         logger.info("Fahre SWLegende Moderation Plugin herunter...");
+        if (rankLogListener != null) {
+            rankLogListener.unregister();
+        }
         if (discordBotService != null) {
             discordBotService.shutdown();
         }
