@@ -229,6 +229,14 @@ public class ConfigManager {
         return getString("discord.channels.build-log-channel-id", "").trim();
     }
 
+    public String getDiscordAppealNotifyChannelId() {
+        return getString("discord.channels.appeal-notify-channel-id", "").trim();
+    }
+
+    public List<String> getDiscordAppealPingRoleIds() {
+        return getStringList("discord.appeal-ping-role-ids", List.of());
+    }
+
     public Map<String, String> getDiscordRankColors() {
         Object sectionObj = getPath("discord.rank-colors");
         Map<String, String> result = new HashMap<>();

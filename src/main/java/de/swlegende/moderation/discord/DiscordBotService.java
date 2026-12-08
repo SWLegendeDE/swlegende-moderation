@@ -338,6 +338,73 @@ public class DiscordBotService {
         }
     }
 
+    public void logNewAppeal(Punishment punishment, long appealId, String categoryLabel) {
+        JDA current = this.jda;
+        if (current == null || punishment == null) {
+            return;
+        }
+        String channelId = config.getDiscordAppealNotifyChannelId();
+        TextChannel channel = resolveTextChannel(current, channelId, "Entbannungsantrag-Kanal");
+        if (channel == null) {
+            return;
+        }
+
+        StringBuilder pingLine = new StringBuilder();
+        for (String roleId : config.getDiscordAppealPingRoleIds()) {
+            String trimmed = roleId == null ? "" : roleId.trim();
+            if (!trimmed.isEmpty()) {
+                if (!pingLine.isEmpty()) {
+                    pingLine.append(" ");
+                }
+                pingLine.append("<@&").append(trimmed).append(">");
+            }
+        }
+
+        String brandName = config.getDiscordBrandName();
+        String footerText = config.getDiscordFooterText();
+        String iconUrl = nullableUrl(config.getDiscordBrandIconUrl());
+        String avatarUrl = buildAvatarUrl(punishment);
+
+        boolean isBan = punishment.type() == PunishmentType.BAN;
+        String durationText = punishment.isPermanent()
+                ? "Permanent"
+                : DurationUtil.formatDuration(punishment.durationMillis());
+        String untilText = punishment.isPermanent()
+                ? "Permanent"
+                : DurationUtil.formatTimestamp(punishment.expiresAt(), config.getZoneId());
+
+        EmbedBuilder eb = new EmbedBuilder()
+                .setColor(new Color(0x00D084))
+                .setAuthor(brandName, null, iconUrl)
+                .setTitle("Neuer Entbannungsantrag (#" + appealId + ")")
+                .setDescription("Ein Spieler hat einen neuen Entbannungsantrag im Portal eingereicht.")
+                .addField("Spieler", punishment.targetName(), true)
+                .addField("Typ", isBan ? "Bann" : "Chatbann", true)
+                .addField("Art des Antrags", categoryLabel, true)
+                .addField(isBan ? "Gebannt für" : "Gemutet für", punishment.reason(), true)
+                .addField("Zeitraum", durationText + (punishment.isPermanent() ? "" : "\n(bis " + untilText + ")"), true)
+                .addField("Straf-ID", "#" + punishment.id(), true)
+                .addField("Team-Dashboard", "[Antrag im Panel öffnen](https://swlegende.de/ea/staff)", false)
+                .setFooter(footerText, iconUrl)
+                .setTimestamp(Instant.now());
+
+        if (avatarUrl != null) {
+            eb.setThumbnail(avatarUrl);
+        }
+
+        if (!pingLine.isEmpty()) {
+            channel.sendMessage(pingLine.toString()).setEmbeds(eb.build()).queue(
+                    null,
+                    err -> logger.warn("Konnte Entbannungsantrag-Benachrichtigung nicht in Kanal {} senden: {}", channelId, err.getMessage())
+            );
+        } else {
+            channel.sendMessageEmbeds(eb.build()).queue(
+                    null,
+                    err -> logger.warn("Konnte Entbannungsantrag-Benachrichtigung nicht in Kanal {} senden: {}", channelId, err.getMessage())
+            );
+        }
+    }
+
     // -------------------------------------------------------------------------
     // Embed Builders (Exaktes Layout nach Screenshots 4 & 5)
     // -------------------------------------------------------------------------

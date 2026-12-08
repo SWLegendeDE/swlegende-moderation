@@ -52,15 +52,16 @@ public class VerifyCommand implements SimpleCommand {
                         player.getUsername(),
                         15L * 60_000L
                 );
-                String portalUrl = "https://www.swlegende.de/ea";
+                String portalUrl = "https://swlegende.de/ea";
+                String brandPrefix = "<gradient:#00E676:#00BCD4><bold>SWLegende.de</bold></gradient> <dark_gray>»</dark_gray> ";
                 player.sendMessage(messages.parse("<dark_gray><strikethrough>                                        </strikethrough>"));
-                player.sendMessage(messages.prefixed("<aqua>Account-Verknüpfung für <white>SWLegende.de/ea"));
+                player.sendMessage(messages.parse(brandPrefix + "<gray>Account-Verknüpfung für <yellow>swlegende.de/ea</yellow>"));
                 player.sendMessage(messages.parse(
                         "<gray>Dein Code: <green><bold><click:copy_to_clipboard:'" + code + "'>"
                                 + code + "</click></bold></green> <dark_gray>(Klicken zum Kopieren • 15 Min gültig)"
                 ));
                 player.sendMessage(messages.parse(
-                        "<gray>Portal öffnen: <aqua><click:open_url:'" + portalUrl + "'>www.swlegende.de/ea</click>"
+                        "<gray>Portal öffnen: <yellow><click:open_url:'" + portalUrl + "'>swlegende.de/ea</click></yellow>"
                 ));
                 player.sendMessage(messages.parse("<dark_gray><strikethrough>                                        </strikethrough>"));
             } catch (SQLException ex) {

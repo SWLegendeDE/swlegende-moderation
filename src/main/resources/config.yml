@@ -95,6 +95,13 @@ discord:
     rank-log-channel-id: "1579440938705752064"
     # Kanal für den Build-Modus-Log (Grün = An, Rot = Aus):
     build-log-channel-id: "1579440925095239772"
+    # Kanal für Benachrichtigungen bei neuen Entbannungsanträgen:
+    appeal-notify-channel-id: "1579440946767069244"
+
+  # Rollen-IDs, die bei jedem neuen Entbannungsantrag gepingt werden:
+  appeal-ping-role-ids:
+    - "1579441007177502800"
+    - "1579441004187090954"
 
   # Embed-Farben (Hex) für den LuckPerms Rang-Log (Fallback: Farbe aus LuckPerms-Prefix)
   rank-colors:

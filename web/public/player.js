@@ -209,6 +209,24 @@
     `;
   }
 
+  function categoryLabel(cat) {
+    return cat === 'MISTAKE' ? 'Es gab einen Fehler' : 'Ich möchte mich entschuldigen';
+  }
+
+  function getSelectedCategory() {
+    const checked = document.querySelector('input[name="appealCategory"]:checked');
+    return checked ? checked.value : 'APOLOGY';
+  }
+
+  document.querySelectorAll('#appealCategoryGrid .category-option').forEach(opt => {
+    opt.addEventListener('click', () => {
+      document.querySelectorAll('#appealCategoryGrid .category-option').forEach(o => o.classList.remove('selected'));
+      opt.classList.add('selected');
+      const radio = opt.querySelector('input[type="radio"]');
+      if (radio) radio.checked = true;
+    });
+  });
+
   async function openAppealDetail(appealId, silent = false) {
     state.currentAppealId = appealId;
     const data = await api(`/ea/api/player/appeals/${appealId}`);
@@ -217,6 +235,8 @@
     $('detailPunishmentGrid').innerHTML = `
       <span class="detail-label">Typ:</span>
       <span class="detail-value">${typeLabel(appeal.punishmentType)}</span>
+      <span class="detail-label">Art des Antrags:</span>
+      <span class="detail-value">${escapeHtml(categoryLabel(appeal.appealCategory))}</span>
       ${punishment ? `
         <span class="detail-label">Grund:</span>
         <span class="detail-value reason">${escapeHtml(punishment.reason)}</span>
@@ -301,6 +321,7 @@
         method: 'POST',
         body: JSON.stringify({
           punishmentId: state.creatingPunishment.id,
+          category: getSelectedCategory(),
           message: $('createAppealMessage').value
         })
       });

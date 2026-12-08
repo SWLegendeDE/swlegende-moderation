@@ -199,6 +199,7 @@ async function initDatabase() {
       player_uuid VARCHAR(36) NOT NULL,
       player_name VARCHAR(32) NOT NULL,
       punishment_type VARCHAR(16) NOT NULL,
+      appeal_category VARCHAR(32) NOT NULL DEFAULT 'APOLOGY',
       status VARCHAR(24) NOT NULL DEFAULT 'OPEN',
       claimed_by_id BIGINT NULL,
       claimed_by_name VARCHAR(64) NULL,
@@ -212,6 +213,8 @@ async function initDatabase() {
       INDEX idx_appeals_punishment (punishment_id)
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
   `);
+
+  await pool.query("ALTER TABLE moderation_appeals ADD COLUMN IF NOT EXISTS appeal_category VARCHAR(32) NOT NULL DEFAULT 'APOLOGY'").catch(() => {});
 
   await pool.query(`
     CREATE TABLE IF NOT EXISTS moderation_appeal_messages (
@@ -424,6 +427,10 @@ app.post('/ea/api/player/appeals', requirePlayer, async (req, res, next) => {
   try {
     const punishmentId = parseInt(req.body?.punishmentId, 10);
     const content = String(req.body?.message || '').trim();
+    const rawCategory = String(req.body?.category || '').toUpperCase();
+    const category = rawCategory === 'MISTAKE' ? 'MISTAKE' : 'APOLOGY';
+    const categoryLabel = category === 'MISTAKE' ? 'Es gab einen Fehler' : 'Entschuldigung';
+
     if (!punishmentId || Number.isNaN(punishmentId)) {
       return res.status(400).json({ error: 'Ungültige Straf-ID.' });
     }
@@ -454,9 +461,9 @@ app.post('/ea/api/player/appeals', requirePlayer, async (req, res, next) => {
 
     const [ins] = await pool.query(
       `INSERT INTO moderation_appeals
-       (punishment_id, player_uuid, player_name, punishment_type, status, created_at, updated_at)
-       VALUES (?, ?, ?, ?, 'OPEN', ?, ?)`,
-      [punishmentId, req.playerSession.uuid, req.playerSession.username, punishment.type, now, now]
+       (punishment_id, player_uuid, player_name, punishment_type, appeal_category, status, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, 'OPEN', ?, ?)`,
+      [punishmentId, req.playerSession.uuid, req.playerSession.username, punishment.type, category, now, now]
     );
     const appealId = Number(ins.insertId);
 
@@ -464,6 +471,13 @@ app.post('/ea/api/player/appeals', requirePlayer, async (req, res, next) => {
       `INSERT INTO moderation_appeal_messages (appeal_id, sender_type, sender_name, content, created_at)
        VALUES (?, 'PLAYER', ?, ?, ?)`,
       [appealId, req.playerSession.username, content, now]
+    );
+
+    // Discord-Benachrichtigung mit Rollen-Pings in Kanal 1579440946767069244 auslösen
+    await pool.query(
+      `INSERT INTO moderation_web_actions (action_type, punishment_id, actor_name, note, processed, created_at)
+       VALUES ('NEW_APPEAL', ?, ?, ?, 0, ?)`,
+      [punishmentId, req.playerSession.username, `${appealId}|${categoryLabel}`, now]
     );
 
     res.status(201).json({ ok: true, appealId });
@@ -494,6 +508,7 @@ app.get('/ea/api/player/appeals/:id', requirePlayer, async (req, res, next) => {
         id: Number(appeal.id),
         punishmentId: Number(appeal.punishment_id),
         punishmentType: appeal.punishment_type,
+        appealCategory: appeal.appeal_category || 'APOLOGY',
         status: appeal.status,
         decisionType: appeal.decision_type,
         decisionNote: appeal.decision_note,
@@ -634,6 +649,7 @@ app.get('/ea/api/staff/appeals', requireStaff, async (req, res, next) => {
       id: Number(a.id),
       punishmentId: Number(a.punishment_id),
       punishmentType: a.punishment_type,
+      appealCategory: a.appeal_category || 'APOLOGY',
       playerUuid: a.player_uuid,
       playerName: a.player_name,
       playerAvatarUrl: `https://mc-heads.net/avatar/${a.player_uuid.replace(/-/g, '')}/48`,
@@ -727,6 +743,7 @@ app.get('/ea/api/staff/appeals/:id', requireStaff, async (req, res, next) => {
         id: Number(appeal.id),
         punishmentId: Number(appeal.punishment_id),
         punishmentType: appeal.punishment_type,
+        appealCategory: appeal.appeal_category || 'APOLOGY',
         playerUuid: appeal.player_uuid,
         playerName: appeal.player_name,
         playerAvatarUrl: `https://mc-heads.net/avatar/${appeal.player_uuid.replace(/-/g, '')}/64`,

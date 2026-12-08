@@ -887,7 +887,57 @@ textarea {
   border-radius: var(--radius-md);
 }
 
+.category-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+  margin-bottom: 18px;
+}
+
+.category-option {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 14px 15px;
+  border-radius: var(--radius-md);
+  border: 1.5px solid var(--border);
+  background: var(--surface-2);
+  cursor: pointer;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+
+.category-option:hover {
+  border-color: #3f485e;
+}
+
+.category-option input[type="radio"] {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.category-option.selected {
+  border-color: var(--brand);
+  background: var(--brand-soft);
+}
+
+.category-option-title {
+  font-weight: 700;
+  font-size: 0.94rem;
+  color: var(--text);
+}
+
+.category-option-desc {
+  font-size: 0.81rem;
+  color: var(--text-muted);
+  line-height: 1.4;
+}
+
 @media (max-width: 860px) {
+  .category-grid {
+    grid-template-columns: 1fr;
+  }
   .staff-layout {
     grid-template-columns: 1fr;
   }

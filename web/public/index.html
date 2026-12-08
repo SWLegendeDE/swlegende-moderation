@@ -101,10 +101,26 @@
       <div class="card">
         <h2 class="card-title">Dein Entbannungsantrag</h2>
         <p class="card-desc">
-          Schildere ehrlich und sachlich, warum deine Strafe aufgehoben oder verkürzt werden sollte.
+          Wähle zunächst aus, worum es bei deinem Antrag geht, und schildere dein Anliegen ehrlich und sachlich.
         </p>
         <div id="createAppealError" class="alert error hidden"></div>
         <form id="createAppealForm">
+          <div class="field">
+            <label>Art des Entbannungsantrags</label>
+            <div class="category-grid" id="appealCategoryGrid">
+              <label class="category-option selected" data-category="APOLOGY">
+                <input type="radio" name="appealCategory" value="APOLOGY" checked />
+                <span class="category-option-title">Ich möchte mich entschuldigen</span>
+                <span class="category-option-desc">Ich gebe mein Fehlverhalten zu und möchte mich aufrichtig dafür entschuldigen.</span>
+              </label>
+              <label class="category-option" data-category="MISTAKE">
+                <input type="radio" name="appealCategory" value="MISTAKE" />
+                <span class="category-option-title">Es gab einen Fehler</span>
+                <span class="category-option-desc">Ich wurde zu Unrecht bestraft oder es liegt ein Missverständnis vor.</span>
+              </label>
+            </div>
+          </div>
+
           <div class="field">
             <label for="createAppealMessage">Nachricht an das SWLegende.de Team</label>
             <textarea id="createAppealMessage" placeholder="Sehr geehrtes SWLegende.de-Team, ..." maxlength="4000" required></textarea>

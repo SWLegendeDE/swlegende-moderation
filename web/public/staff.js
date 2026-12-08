@@ -177,6 +177,10 @@
     `;
   }
 
+  function categoryLabel(cat) {
+    return cat === 'MISTAKE' ? 'Es gab einen Fehler' : 'Entschuldigung';
+  }
+
   async function openAppeal(appealId, silent = false) {
     state.currentAppealId = appealId;
     const data = await api(`/ea/api/staff/appeals/${appealId}`);
@@ -184,12 +188,14 @@
 
     $('detailPlayerAvatar').src = appeal.playerAvatarUrl;
     $('detailPlayerName').textContent = appeal.playerName;
-    $('detailAppealSubtitle').textContent = `Antrag #${appeal.id} • ${typeLabel(appeal.punishmentType)} #${appeal.punishmentId} • Eingereicht am ${formatDateTime(appeal.createdAt)}`;
+    $('detailAppealSubtitle').textContent = `Antrag #${appeal.id} • ${typeLabel(appeal.punishmentType)} #${appeal.punishmentId} • ${categoryLabel(appeal.appealCategory)} • Eingereicht am ${formatDateTime(appeal.createdAt)}`;
     $('detailStatusBadge').innerHTML = statusBadge(appeal.status);
 
     $('staffPunishmentGrid').innerHTML = punishment ? `
       <span class="detail-label">Typ:</span>
       <span class="detail-value">${typeLabel(punishment.type)}</span>
+      <span class="detail-label">Art des Antrags:</span>
+      <span class="detail-value">${escapeHtml(categoryLabel(appeal.appealCategory))}</span>
       <span class="detail-label">Grund:</span>
       <span class="detail-value reason">${escapeHtml(punishment.reason)}</span>
       <span class="detail-label">Bestraft von:</span>

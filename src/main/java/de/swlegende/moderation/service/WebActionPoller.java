@@ -120,6 +120,21 @@ public class WebActionPoller {
                 }
                 discordBot.logPunishmentShortened(p, actor);
             }
+            case "NEW_APPEAL" -> {
+                long appealId = 0L;
+                String categoryLabel = "Entbannungsantrag";
+                if (action.note() != null && !action.note().isBlank()) {
+                    String[] parts = action.note().split("\\|", 2);
+                    try {
+                        appealId = Long.parseLong(parts[0].trim());
+                    } catch (NumberFormatException ignored) {
+                    }
+                    if (parts.length > 1 && !parts[1].isBlank()) {
+                        categoryLabel = parts[1].trim();
+                    }
+                }
+                discordBot.logNewAppeal(p, appealId, categoryLabel);
+            }
             default -> {
             }
         }
