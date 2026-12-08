@@ -8,12 +8,16 @@ import de.swlegende.moderation.database.PunishmentRepository.PlayerStats;
 import de.swlegende.moderation.model.PlayerProfile;
 import net.luckperms.api.LuckPerms;
 import net.luckperms.api.LuckPermsProvider;
+import net.luckperms.api.event.EventSubscription;
+import net.luckperms.api.event.user.UserDataRecalculateEvent;
+import net.luckperms.api.model.group.Group;
 import net.luckperms.api.model.user.User;
 import org.slf4j.Logger;
 
 import java.nio.charset.StandardCharsets;
 import java.sql.SQLException;
 import java.text.NumberFormat;
+import java.util.Collection;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
@@ -43,6 +47,7 @@ public class PlayerStatsService {
     private final Map<UUID, Long> cachedBananas = new ConcurrentHashMap<>();
     private final Map<UUID, Long> cachedBasePlaytime = new ConcurrentHashMap<>();
     private ScheduledExecutorService scheduler;
+    private EventSubscription<UserDataRecalculateEvent> lpRecalcSub;
 
     public PlayerStatsService(
             ProxyServer server,
@@ -66,13 +71,29 @@ public class PlayerStatsService {
             t.setDaemon(true);
             return t;
         });
-        // Alle 15 Sekunden Scoreboard-Stats (Rang, Bananen, Playtime) synchronisieren
-        this.scheduler.scheduleAtFixedRate(this::syncAllOnline, 10, 15, TimeUnit.SECONDS);
+        // Alle 5 Sekunden Scoreboard-Stats (Rang, Bananen, Playtime) synchronisieren
+        this.scheduler.scheduleAtFixedRate(this::syncAllOnline, 5, 5, TimeUnit.SECONDS);
         // Alle 60 Sekunden Playtime sauber in die Datenbank schreiben
         this.scheduler.scheduleAtFixedRate(this::flushAllPlaytime, 60, 60, TimeUnit.SECONDS);
+
+        // Sofortige Scoreboard-Aktualisierung bei jeder LuckPerms-Rangänderung
+        try {
+            LuckPerms lp = LuckPermsProvider.get();
+            this.lpRecalcSub = lp.getEventBus().subscribe(UserDataRecalculateEvent.class, event -> {
+                UUID uuid = event.getUser().getUniqueId();
+                server.getPlayer(uuid).ifPresent(player ->
+                        pushStatsToBackend(player, cachedBananas.getOrDefault(uuid, 0L), getCurrentPlaytimeSeconds(uuid))
+                );
+            });
+        } catch (Throwable ignored) {
+        }
     }
 
     public void stop() {
+        if (lpRecalcSub != null) {
+            lpRecalcSub.close();
+            lpRecalcSub = null;
+        }
         flushAllPlaytime();
         if (scheduler != null) {
             scheduler.shutdownNow();
@@ -180,8 +201,23 @@ public class PlayerStatsService {
         try {
             LuckPerms lp = LuckPermsProvider.get();
             User user = lp.getUserManager().getUser(uuid);
-            if (user != null && user.getPrimaryGroup() != null && !user.getPrimaryGroup().isBlank()) {
-                return user.getPrimaryGroup().toLowerCase(Locale.ROOT);
+            if (user != null) {
+                Collection<Group> groups = user.getInheritedGroups(user.getQueryOptions());
+                Group highest = null;
+                int highestWeight = Integer.MIN_VALUE;
+                for (Group g : groups) {
+                    int w = g.getWeight().orElse(0);
+                    if (highest == null || w > highestWeight) {
+                        highest = g;
+                        highestWeight = w;
+                    }
+                }
+                if (highest != null && highest.getName() != null && !highest.getName().isBlank()) {
+                    return highest.getName().toLowerCase(Locale.ROOT);
+                }
+                if (user.getPrimaryGroup() != null && !user.getPrimaryGroup().isBlank()) {
+                    return user.getPrimaryGroup().toLowerCase(Locale.ROOT);
+                }
             }
         } catch (Throwable ignored) {
         }
