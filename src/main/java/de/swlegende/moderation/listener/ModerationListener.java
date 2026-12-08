@@ -9,9 +9,12 @@ import com.velocitypowered.api.event.connection.DisconnectEvent;
 import com.velocitypowered.api.event.connection.LoginEvent;
 import com.velocitypowered.api.event.connection.PostLoginEvent;
 import com.velocitypowered.api.event.player.PlayerChatEvent;
+import com.velocitypowered.api.event.player.PlayerResourcePackStatusEvent;
 import com.velocitypowered.api.event.player.ServerPostConnectEvent;
 import com.velocitypowered.api.network.ProtocolVersion;
 import com.velocitypowered.api.proxy.Player;
+import com.velocitypowered.api.proxy.ProxyServer;
+import com.velocitypowered.api.proxy.player.ResourcePackInfo;
 import de.swlegende.moderation.config.ConfigManager;
 import de.swlegende.moderation.database.PunishmentRepository;
 import de.swlegende.moderation.model.Punishment;
@@ -25,13 +28,18 @@ import java.net.InetSocketAddress;
 import java.sql.SQLException;
 import java.util.Locale;
 import java.util.Optional;
+import java.util.Set;
+import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 
 /**
- * Velocity Event-Listener zur Durchsetzung von Bans beim Join und Mutes im Chat & bei Chat-Befehlen.
+ * Velocity Event-Listener zur Durchsetzung von Bans beim Join, Mutes im Chat & bei Chat-Befehlen
+ * sowie dem verpflichtenden Server-Resourcepack.
  */
 public class ModerationListener {
 
+    private final ProxyServer server;
     private final ConfigManager config;
     private final PunishmentRepository repository;
     private final ModerationService moderationService;
@@ -39,8 +47,10 @@ public class ModerationListener {
     private final NotifyService notifyService;
     private final ExecutorService executor;
     private final Logger logger;
+    private final Set<UUID> packOfferedPlayers = ConcurrentHashMap.newKeySet();
 
     public ModerationListener(
+            ProxyServer server,
             ConfigManager config,
             PunishmentRepository repository,
             ModerationService moderationService,
@@ -49,6 +59,7 @@ public class ModerationListener {
             ExecutorService executor,
             Logger logger
     ) {
+        this.server = server;
         this.config = config;
         this.repository = repository;
         this.moderationService = moderationService;
@@ -114,8 +125,59 @@ public class ModerationListener {
      */
     @Subscribe
     public void onServerPostConnect(ServerPostConnectEvent event) {
-        moderationService.clearBuildMode(event.getPlayer().getUniqueId());
-        moderationService.syncCurrentMuteStateToBackend(event.getPlayer());
+        Player player = event.getPlayer();
+        moderationService.clearBuildMode(player.getUniqueId());
+        moderationService.syncCurrentMuteStateToBackend(player);
+
+        if (config.isResourcePackEnabled() && packOfferedPlayers.add(player.getUniqueId())) {
+            String urlTemplate = config.getResourcePackUrlTemplate();
+            String sha1Hex = config.getResourcePackSha1();
+            if (!urlTemplate.isBlank() && sha1Hex.length() == 40) {
+                String ip = extractIp(player.getRemoteAddress());
+                executor.execute(() -> {
+                    try {
+                        String token = repository.createPackToken(player.getUniqueId(), player.getUsername(), ip, 45_000L);
+                        String url = urlTemplate.replace("{token}", token);
+                        UUID packUuid = UUID.fromString(config.getResourcePackUuid());
+                        ResourcePackInfo packInfo = server.createResourcePackBuilder(url)
+                                .setId(packUuid)
+                                .setHash(hexToBytes(sha1Hex))
+                                .setShouldForce(config.isResourcePackRequired())
+                                .setPrompt(messages.parse(config.getResourcePackPrompt()))
+                                .build();
+                        if (player.isActive()) {
+                            player.sendResourcePackOffer(packInfo);
+                        }
+                    } catch (Exception ex) {
+                        logger.error("Fehler beim Senden des Server-Resourcepacks an {}", player.getUsername(), ex);
+                    }
+                });
+            }
+        }
+    }
+
+    @Subscribe
+    public void onResourcePackStatus(PlayerResourcePackStatusEvent event) {
+        if (!config.isResourcePackEnabled() || !config.isResourcePackRequired()) {
+            return;
+        }
+        PlayerResourcePackStatusEvent.Status status = event.getStatus();
+        if (status == PlayerResourcePackStatusEvent.Status.DECLINED
+                || status == PlayerResourcePackStatusEvent.Status.FAILED_DOWNLOAD
+                || status == PlayerResourcePackStatusEvent.Status.INVALID_URL
+                || status == PlayerResourcePackStatusEvent.Status.DISCARDED) {
+            String reasonLine = status == PlayerResourcePackStatusEvent.Status.DECLINED
+                    ? "<#FF6B6B>Du musst das Server-Texturepack akzeptieren, um hier zu spielen."
+                    : "<#FF6B6B>Das Server-Texturepack konnte nicht geladen werden.";
+            event.getPlayer().disconnect(messages.parse(
+                    "<dark_gray><strikethrough>                                        </strikethrough>\n"
+                            + "<gradient:#00E676:#00BCD4><bold>SWLegende.de</bold></gradient>\n\n"
+                            + reasonLine + "\n\n"
+                            + "<gray>Stelle in deiner Minecraft-Serverliste unter <yellow>Bearbeiten\n"
+                            + "<gray>die Option <yellow>Server-Ressourcenpakete<gray> auf <green>Aktiviert<gray> oder <yellow>Nachfragen<gray>.\n"
+                            + "<dark_gray><strikethrough>                                        </strikethrough>"
+            ));
+        }
     }
 
     /**
@@ -189,8 +251,10 @@ public class ModerationListener {
 
     @Subscribe
     public void onDisconnect(DisconnectEvent event) {
-        moderationService.evictPlayer(event.getPlayer().getUniqueId());
-        notifyService.evict(event.getPlayer().getUniqueId());
+        UUID uuid = event.getPlayer().getUniqueId();
+        packOfferedPlayers.remove(uuid);
+        moderationService.evictPlayer(uuid);
+        notifyService.evict(uuid);
     }
 
     private static String extractIp(InetSocketAddress address) {
@@ -198,5 +262,15 @@ public class ModerationListener {
             return null;
         }
         return address.getAddress().getHostAddress();
+    }
+
+    private static byte[] hexToBytes(String hex) {
+        int len = hex.length();
+        byte[] data = new byte[len / 2];
+        for (int i = 0; i < len; i += 2) {
+            data[i / 2] = (byte) ((Character.digit(hex.charAt(i), 16) << 4)
+                    + Character.digit(hex.charAt(i + 1), 16));
+        }
+        return data;
     }
 }

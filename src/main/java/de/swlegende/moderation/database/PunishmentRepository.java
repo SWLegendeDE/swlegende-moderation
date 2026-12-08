@@ -362,6 +362,34 @@ public class PunishmentRepository {
         }
     }
 
+    public String createPackToken(UUID uuid, String username, String ip, long ttlMillis) throws SQLException {
+        long now = System.currentTimeMillis();
+        byte[] bytes = new byte[16];
+        new java.security.SecureRandom().nextBytes(bytes);
+        StringBuilder sb = new StringBuilder(32);
+        for (byte b : bytes) {
+            sb.append(String.format("%02x", b));
+        }
+        String token = sb.toString();
+
+        try (Connection conn = db.getConnection()) {
+            try (PreparedStatement del = conn.prepareStatement("DELETE FROM moderation_pack_tokens WHERE expires_at < ? OR used = 1")) {
+                del.setLong(1, now);
+                del.executeUpdate();
+            }
+            try (PreparedStatement ins = conn.prepareStatement(
+                    "INSERT INTO moderation_pack_tokens (token, player_uuid, player_name, player_ip, expires_at, used) VALUES (?, ?, ?, ?, ?, 0)")) {
+                ins.setString(1, token);
+                ins.setString(2, uuid.toString());
+                ins.setString(3, username);
+                ins.setString(4, ip != null ? ip : "");
+                ins.setLong(5, now + ttlMillis);
+                ins.executeUpdate();
+            }
+        }
+        return token;
+    }
+
     // -------------------------------------------------------------------------
     // Web Appeal Actions Queue (Web-Dashboard -> Velocity Live-Sync)
     // -------------------------------------------------------------------------

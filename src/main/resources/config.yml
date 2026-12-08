@@ -274,3 +274,15 @@ messages:
     unmute: "{prefix}<aqua>{actor} <gray>hat <green>{target} <gray>entmutet <dark_gray>(<gray>#{id}<dark_gray>)"
     shorten-ban: "{prefix}<aqua>{actor} <gray>hat den Ban von <yellow>{target} <gray>verkürzt <dark_gray>[<#FF6B6B>{reason}<dark_gray>, <yellow>{duration}<dark_gray>, <gray>#{id}<dark_gray>]"
     shorten-mute: "{prefix}<aqua>{actor} <gray>hat den Mute von <yellow>{target} <gray>verkürzt <dark_gray>[<#FF6B6B>{reason}<dark_gray>, <yellow>{duration}<dark_gray>, <gray>#{id}<dark_gray>]"
+
+# ==============================================================================
+# Server-Resourcepack (Pflicht + Anti-Download-Schutz über Einmal-Tokens)
+# ==============================================================================
+resource-pack:
+  enabled: true
+  required: true
+  url-template: "https://swlegende.de/ea/pack/{token}.zip"
+  sha1: "2483e6fbedec9fd73c75705eb2da6ebb5d90413a"
+  pack-uuid: "574c6567-656e-4465-8001-000000000001"
+  prompt: "<gradient:#00E676:#00BCD4><bold>SWLegende.de</bold></gradient>\n<gray>Bitte akzeptiere das offizielle <yellow>Server-Texturepack<gray> (<#FF6B6B>Pflicht<gray>)."
+

@@ -97,7 +97,7 @@ public class ModerationPlugin {
 
             // Event-Listener registrieren
             server.getEventManager().register(this, new ModerationListener(
-                    configManager, repository, moderationService, messageService, notifyService, executor, logger
+                    server, configManager, repository, moderationService, messageService, notifyService, executor, logger
             ));
 
             // LuckPerms Rang-Log-Listener registrieren

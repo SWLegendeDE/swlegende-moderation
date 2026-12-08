@@ -241,6 +241,37 @@ public class ConfigManager {
         return getStringList("discord.appeal-ping-role-ids", List.of());
     }
 
+    // -------------------------------------------------------------------------
+    // Server Resource Pack
+    // -------------------------------------------------------------------------
+
+    public boolean isResourcePackEnabled() {
+        return getBoolean("resource-pack.enabled", false);
+    }
+
+    public boolean isResourcePackRequired() {
+        return getBoolean("resource-pack.required", true);
+    }
+
+    public String getResourcePackUrlTemplate() {
+        return getString("resource-pack.url-template", "").trim();
+    }
+
+    public String getResourcePackSha1() {
+        return getString("resource-pack.sha1", "").trim();
+    }
+
+    public String getResourcePackUuid() {
+        return getString("resource-pack.pack-uuid", "574c6567-656e-4465-8001-000000000001").trim();
+    }
+
+    public String getResourcePackPrompt() {
+        return getString(
+                "resource-pack.prompt",
+                "<gradient:#00E676:#00BCD4><bold>SWLegende.de</bold></gradient>\n<gray>Bitte akzeptiere das offizielle <yellow>Server-Texturepack<gray> (<#FF6B6B>Pflicht<gray>)."
+        );
+    }
+
     public Map<String, String> getDiscordRankColors() {
         Object sectionObj = getPath("discord.rank-colors");
         Map<String, String> result = new HashMap<>();

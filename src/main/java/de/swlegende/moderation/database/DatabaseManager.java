@@ -158,6 +158,16 @@ public class DatabaseManager {
                             created_at BIGINT NOT NULL
                         )
                         """);
+                stmt.executeUpdate("""
+                        CREATE TABLE IF NOT EXISTS moderation_pack_tokens (
+                            token VARCHAR(64) PRIMARY KEY,
+                            player_uuid VARCHAR(36) NOT NULL,
+                            player_name VARCHAR(32) NOT NULL,
+                            player_ip VARCHAR(64) NOT NULL,
+                            expires_at BIGINT NOT NULL,
+                            used INTEGER NOT NULL DEFAULT 0
+                        )
+                        """);
             } else {
                 stmt.executeUpdate("""
                         CREATE TABLE IF NOT EXISTS moderation_punishments (
@@ -227,6 +237,16 @@ public class DatabaseManager {
                             messages_json LONGTEXT NOT NULL,
                             message_count INT NOT NULL,
                             created_at BIGINT NOT NULL
+                        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
+                        """);
+                stmt.executeUpdate("""
+                        CREATE TABLE IF NOT EXISTS moderation_pack_tokens (
+                            token VARCHAR(64) PRIMARY KEY,
+                            player_uuid VARCHAR(36) NOT NULL,
+                            player_name VARCHAR(32) NOT NULL,
+                            player_ip VARCHAR(64) NOT NULL,
+                            expires_at BIGINT NOT NULL,
+                            used TINYINT(1) NOT NULL DEFAULT 0
                         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
                         """);
             }

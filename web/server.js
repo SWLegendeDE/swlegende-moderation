@@ -4,6 +4,7 @@ const express = require('express');
 const mysql = require('mysql2/promise');
 const cookieParser = require('cookie-parser');
 const crypto = require('crypto');
+const fs = require('fs');
 const path = require('path');
 
 const PORT = parseInt(process.env.PORT || '3260', 10);
@@ -306,6 +307,17 @@ async function initDatabase() {
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
   `);
 
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS moderation_pack_tokens (
+      token VARCHAR(64) PRIMARY KEY,
+      player_uuid VARCHAR(36) NOT NULL,
+      player_name VARCHAR(32) NOT NULL,
+      player_ip VARCHAR(64) NOT NULL,
+      expires_at BIGINT NOT NULL,
+      used TINYINT(1) NOT NULL DEFAULT 0
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
+  `);
+
   // Ensure initial admin account exists
   const [admins] = await pool.query("SELECT id FROM moderation_staff_users WHERE role = 'ADMIN' LIMIT 1");
   if (admins.length === 0 && INIT_ADMIN_PASS) {
@@ -392,6 +404,64 @@ const app = express();
 app.set('trust proxy', 1);
 app.use(express.json({ limit: '256kb' }));
 app.use(cookieParser());
+
+// Protected Server Resource Pack Endpoint (Single-Use Token + Official Minecraft Client Headers)
+const PRIVATE_PACK_PATH = path.join(__dirname, 'private', 'swlegende-pack.zip');
+app.get('/ea/pack/:token.zip', async (req, res) => {
+  try {
+    const token = String(req.params.token || '').trim().toLowerCase();
+    if (!/^[a-f0-9]{32}$/.test(token)) {
+      return res.status(404).end();
+    }
+
+    const ua = String(req.headers['user-agent'] || '');
+    const mcUuid = String(req.headers['x-minecraft-uuid'] || '').replace(/-/g, '').toLowerCase();
+    const mcUser = String(req.headers['x-minecraft-username'] || '').trim().toLowerCase();
+
+    // Nur der echte Minecraft Java Client sendet User-Agent "Minecraft Java/..." + UUID/Username-Header
+    if (!ua.startsWith('Minecraft Java/') || !mcUuid || !mcUser) {
+      return res.status(403).type('text/plain').send('Forbidden');
+    }
+
+    const now = Date.now();
+    const [rows] = await pool.query(
+      'SELECT token, player_uuid, player_name, expires_at, used FROM moderation_pack_tokens WHERE token = ? LIMIT 1',
+      [token]
+    );
+    if (rows.length === 0) {
+      return res.status(404).end();
+    }
+
+    const row = rows[0];
+    const expectedUuid = String(row.player_uuid || '').replace(/-/g, '').toLowerCase();
+    const expectedUser = String(row.player_name || '').trim().toLowerCase();
+
+    if (row.used || Number(row.expires_at) <= now || mcUuid !== expectedUuid || mcUser !== expectedUser) {
+      return res.status(403).type('text/plain').send('Forbidden');
+    }
+
+    // Einmal-Token atomar entwerten, damit die URL nicht geteilt oder erneut geladen werden kann
+    const [upd] = await pool.query(
+      'UPDATE moderation_pack_tokens SET used = 1 WHERE token = ? AND used = 0',
+      [token]
+    );
+    if (upd.affectedRows === 0) {
+      return res.status(403).type('text/plain').send('Forbidden');
+    }
+
+    if (!fs.existsSync(PRIVATE_PACK_PATH)) {
+      return res.status(503).end();
+    }
+
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+    res.setHeader('Content-Type', 'application/zip');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    return res.sendFile(PRIVATE_PACK_PATH);
+  } catch (err) {
+    console.error('[ResourcePack] Fehler beim Ausliefern:', err.message);
+    return res.status(500).end();
+  }
+});
 
 // Static files mounted under /ea
 const publicDir = path.join(__dirname, 'public');
