@@ -3,6 +3,7 @@ package de.swlegende.moderation.service;
 import com.velocitypowered.api.command.CommandSource;
 import com.velocitypowered.api.proxy.Player;
 import com.velocitypowered.api.proxy.ProxyServer;
+import com.velocitypowered.api.proxy.messages.MinecraftChannelIdentifier;
 import de.swlegende.moderation.database.PunishmentRepository;
 import de.swlegende.moderation.discord.DiscordBotService;
 import de.swlegende.moderation.model.PlayerProfile;
@@ -12,6 +13,7 @@ import de.swlegende.moderation.util.DurationUtil;
 import de.swlegende.moderation.util.Permissions;
 import org.slf4j.Logger;
 
+import java.nio.charset.StandardCharsets;
 import java.sql.SQLException;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
@@ -24,6 +26,8 @@ import java.util.concurrent.ExecutorService;
 public class ModerationService {
 
     public static final String CONSOLE_ACTOR_NAME = "Console/Server";
+    public static final MinecraftChannelIdentifier MUTE_SYNC_CHANNEL =
+            MinecraftChannelIdentifier.create("swlegende", "moderation");
 
     private final ProxyServer server;
     private final PunishmentRepository repository;
@@ -99,13 +103,35 @@ public class ModerationService {
                 Optional<Punishment> mute = repository.findActivePunishment(uuid, PunishmentType.MUTE, System.currentTimeMillis());
                 if (mute.isPresent()) {
                     activeMuteCache.put(uuid, mute.get());
+                    server.getPlayer(uuid).ifPresent(p -> syncMuteToBackend(p, mute.get()));
                 } else {
                     activeMuteCache.remove(uuid);
+                    server.getPlayer(uuid).ifPresent(this::syncUnmuteToBackend);
                 }
             } catch (SQLException ex) {
                 logger.error("Fehler beim Laden des aktiven Mutes für {}", uuid, ex);
             }
         });
+    }
+
+    public void syncCurrentMuteStateToBackend(Player player) {
+        Optional<Punishment> mute = getCachedActiveMute(player.getUniqueId());
+        if (mute.isPresent()) {
+            syncMuteToBackend(player, mute.get());
+        } else {
+            syncUnmuteToBackend(player);
+        }
+    }
+
+    public void syncMuteToBackend(Player player, Punishment mute) {
+        long expiresAt = mute.isPermanent() ? DurationUtil.PERMANENT : mute.expiresAt();
+        byte[] payload = ("MUTE:" + expiresAt).getBytes(StandardCharsets.UTF_8);
+        player.getCurrentServer().ifPresent(conn -> conn.sendPluginMessage(MUTE_SYNC_CHANNEL, payload));
+    }
+
+    public void syncUnmuteToBackend(Player player) {
+        byte[] payload = "UNMUTE".getBytes(StandardCharsets.UTF_8);
+        player.getCurrentServer().ifPresent(conn -> conn.sendPluginMessage(MUTE_SYNC_CHANNEL, payload));
     }
 
     public Optional<Punishment> getCachedActiveMute(UUID uuid) {
@@ -116,6 +142,7 @@ public class ModerationService {
         long now = System.currentTimeMillis();
         if (mute.isExpired(now)) {
             activeMuteCache.remove(uuid, mute);
+            server.getPlayer(uuid).ifPresent(this::syncUnmuteToBackend);
             executor.execute(() -> {
                 try {
                     repository.markExpired(mute.id(), now);
@@ -228,6 +255,7 @@ public class ModerationService {
             } else {
                 onlineTarget.ifPresent(player -> {
                     activeMuteCache.put(player.getUniqueId(), saved);
+                    syncMuteToBackend(player, saved);
                     player.sendMessage(messages.buildMuteMessage(saved, now));
                 });
                 notifyService.notifyMute(saved);
@@ -273,9 +301,10 @@ public class ModerationService {
 
                 if (type == PunishmentType.MUTE) {
                     activeMuteCache.remove(active.targetUuid());
-                    server.getPlayer(active.targetUuid()).ifPresent(p ->
-                            p.sendMessage(messages.prefixed("<green>Dein Chat-Ausschluss wurde aufgehoben."))
-                    );
+                    server.getPlayer(active.targetUuid()).ifPresent(p -> {
+                        syncUnmuteToBackend(p);
+                        p.sendMessage(messages.prefixed("<green>Dein Chat-Ausschluss wurde aufgehoben."));
+                    });
                     notifyService.notifyUnmute(removed, actorName);
                 } else {
                     notifyService.notifyUnban(removed, actorName);
@@ -341,12 +370,13 @@ public class ModerationService {
                 Punishment updated = active.withShortened(updatedReason, newDurationMillis, newExpiresAt, actorName, now);
 
                 if (type == PunishmentType.MUTE) {
-                    if (server.getPlayer(updated.targetUuid()).isPresent()) {
+                    server.getPlayer(updated.targetUuid()).ifPresent(p -> {
                         activeMuteCache.put(updated.targetUuid(), updated);
-                        server.getPlayer(updated.targetUuid()).get().sendMessage(messages.prefixed(
+                        syncMuteToBackend(p, updated);
+                        p.sendMessage(messages.prefixed(
                                 "<yellow>Dein Mute wurde auf <white>" + DurationUtil.formatDuration(newDurationMillis) + " <yellow>verkürzt."
                         ));
-                    }
+                    });
                     notifyService.notifyShortenMute(updated, actorName);
                 } else {
                     notifyService.notifyShortenBan(updated, actorName);

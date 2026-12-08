@@ -86,6 +86,9 @@ public class ModerationPlugin {
                     server, repository, playerResolver, messageService, notifyService, discordBotService, executor, logger
             );
 
+            // Plugin-Messaging-Channel für Backend-Mute-Sync registrieren (MC 1.19.1+ Signed Chat)
+            server.getChannelRegistrar().register(ModerationService.MUTE_SYNC_CHANNEL);
+
             // Event-Listener registrieren
             server.getEventManager().register(this, new ModerationListener(
                     configManager, repository, moderationService, messageService, notifyService, executor, logger

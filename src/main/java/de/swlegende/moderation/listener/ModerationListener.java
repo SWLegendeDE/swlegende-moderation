@@ -9,6 +9,8 @@ import com.velocitypowered.api.event.connection.DisconnectEvent;
 import com.velocitypowered.api.event.connection.LoginEvent;
 import com.velocitypowered.api.event.connection.PostLoginEvent;
 import com.velocitypowered.api.event.player.PlayerChatEvent;
+import com.velocitypowered.api.event.player.ServerPostConnectEvent;
+import com.velocitypowered.api.network.ProtocolVersion;
 import com.velocitypowered.api.proxy.Player;
 import de.swlegende.moderation.config.ConfigManager;
 import de.swlegende.moderation.database.PunishmentRepository;
@@ -101,7 +103,17 @@ public class ModerationListener {
     }
 
     /**
+     * Synchronisiert den aktuellen Mute-Status an den Backend-Server, sobald der Spieler verbunden ist.
+     */
+    @Subscribe
+    public void onServerPostConnect(ServerPostConnectEvent event) {
+        moderationService.syncCurrentMuteStateToBackend(event.getPlayer());
+    }
+
+    /**
      * Blockiert Chat-Nachrichten für aktiv gemutete Spieler und zeigt die Mute-Meldung.
+     * Auf MC 1.19.1+ darf Velocity signierte Chat-Nachrichten nicht direkt abbrechen (sonst Protocol-State-Kick),
+     * daher wird der Mute-Status per Plugin-Message an den Backend-Server synchronisiert und dort sauber gecancelt.
      */
     @Subscribe(order = PostOrder.FIRST)
     public void onPlayerChat(PlayerChatEvent event) {
@@ -111,11 +123,10 @@ public class ModerationListener {
             return;
         }
 
-        try {
+        if (player.getProtocolVersion().compareTo(ProtocolVersion.MINECRAFT_1_19_1) < 0) {
             event.setResult(PlayerChatEvent.ChatResult.denied());
-        } catch (IllegalStateException ex) {
-            logger.warn("Konnte signierte Chat-Nachricht von {} nicht direkt auf dem Proxy blockieren (SignedVelocity empfohlen): {}",
-                    player.getUsername(), ex.getMessage());
+        } else {
+            moderationService.syncMuteToBackend(player, activeMute.get());
         }
         player.sendMessage(messages.buildMuteMessage(activeMute.get(), System.currentTimeMillis()));
     }
