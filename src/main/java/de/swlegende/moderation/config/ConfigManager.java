@@ -262,11 +262,11 @@ public class ConfigManager {
     public List<String> getBanScreenTemporary() {
         return getStringList("messages.ban-screen-temporary", List.of(
                 "<dark_gray><strikethrough>                                        </strikethrough>",
-                "<gradient:#00E676:#00BCD4><bold>swlegende.de</bold></gradient>",
+                "<gradient:#00E676:#00BCD4><bold>SWLegende.de</bold></gradient>",
                 "",
                 "<red>Du wurdest für <yellow>{duration}</yellow> gebannt.",
                 "<gray>Verbleibende Zeit: <yellow>{remaining}",
-                "<gray>Grund: <white>{reason}",
+                "<gray>Grund: <#FF5555>{reason}",
                 "<gray>Ban-ID: <dark_gray>#{id}",
                 "",
                 "<gray>Entbannungsantrag: <aqua>{appeal_url}",
@@ -277,11 +277,11 @@ public class ConfigManager {
     public List<String> getBanScreenPermanent() {
         return getStringList("messages.ban-screen-permanent", List.of(
                 "<dark_gray><strikethrough>                                        </strikethrough>",
-                "<gradient:#00E676:#00BCD4><bold>swlegende.de</bold></gradient>",
+                "<gradient:#00E676:#00BCD4><bold>SWLegende.de</bold></gradient>",
                 "",
-                "<red>Du wurdest <dark_red><bold>permanent</bold></dark_red> gebannt.",
-                "<gray>Verbleibende Zeit: <red>Permanent",
-                "<gray>Grund: <white>{reason}",
+                "<red>Du wurdest <dark_red>Permanent</dark_red> gebannt.",
+                "<gray>Verbleibende Zeit: <dark_red>Permanent",
+                "<gray>Grund: <#FF5555>{reason}",
                 "<gray>Ban-ID: <dark_gray>#{id}",
                 "",
                 "<gray>Entbannungsantrag: <aqua>{appeal_url}",
@@ -294,7 +294,7 @@ public class ConfigManager {
                 "<dark_gray><strikethrough>                                        </strikethrough>",
                 "{prefix}<red>Du wurdest aus dem Chat ausgeschlossen.",
                 "<gray>Verbleibende Zeit: <yellow>{remaining}",
-                "<gray>Grund: <white>{reason}",
+                "<gray>Grund: <#FF5555>{reason}",
                 "<gray>Entbannungsantrag: <aqua><click:open_url:'https://{appeal_url}'>{appeal_url}</click>",
                 "<dark_gray><strikethrough>                                        </strikethrough>"
         ));
