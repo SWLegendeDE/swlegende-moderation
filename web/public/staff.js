@@ -319,7 +319,6 @@
   function openDecisionModal(type) {
     state.pendingDecision = type;
     $('decisionModalError').classList.add('hidden');
-    $('decisionNoteInput').value = '';
     $('decisionDurationInput').value = '';
 
     const config = {
@@ -460,8 +459,7 @@
         method: 'POST',
         body: JSON.stringify({
           decision: state.pendingDecision,
-          duration: $('decisionDurationInput').value,
-          note: $('decisionNoteInput').value
+          duration: $('decisionDurationInput').value
         })
       });
       $('decisionModal').classList.add('hidden');

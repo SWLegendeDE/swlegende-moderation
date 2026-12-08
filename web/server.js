@@ -20,6 +20,7 @@ const INIT_ADMIN_MC = process.env.ADMIN_MC_NAME || 'SWLegende';
 const PLAYER_COOKIE = 'sw_ea_player';
 const STAFF_COOKIE = 'sw_ea_staff';
 const SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+const APPEAL_COOLDOWN_MS = 14 * 24 * 60 * 60 * 1000;
 
 let pool;
 
@@ -477,6 +478,22 @@ app.get('/ea/api/player/me', async (req, res, next) => {
       ORDER BY a.updated_at DESC
     `, [uuid]);
 
+    const getCooldownUntil = punishmentRow => {
+      if (!punishmentRow) return null;
+      const lastDecided = appeals.find(
+        a => Number(a.punishment_id) === Number(punishmentRow.id) && (a.status === 'SHORTENED' || a.status === 'DENIED')
+      );
+      if (!lastDecided) return null;
+      const until = Number(lastDecided.updated_at) + APPEAL_COOLDOWN_MS;
+      return until > now ? until : null;
+    };
+
+    const activeBanDto = formatPunishmentDto(activeBanRow, now);
+    if (activeBanDto) activeBanDto.cooldownUntil = getCooldownUntil(activeBanRow);
+
+    const activeMuteDto = formatPunishmentDto(activeMuteRow, now);
+    if (activeMuteDto) activeMuteDto.cooldownUntil = getCooldownUntil(activeMuteRow);
+
     res.json({
       authenticated: true,
       player: {
@@ -484,8 +501,8 @@ app.get('/ea/api/player/me', async (req, res, next) => {
         username: sess.subject_name,
         avatarUrl: `https://mc-heads.net/avatar/${uuid.replace(/-/g, '')}/64`
       },
-      activeBan: formatPunishmentDto(activeBanRow, now),
-      activeMute: formatPunishmentDto(activeMuteRow, now),
+      activeBan: activeBanDto,
+      activeMute: activeMuteDto,
       appeals: appeals.map(a => ({
         id: Number(a.id),
         punishmentId: Number(a.punishment_id),
@@ -536,6 +553,21 @@ app.post('/ea/api/player/appeals', requirePlayer, async (req, res, next) => {
     );
     if (existing.length > 0) {
       return res.status(409).json({ error: 'Für diese Strafe existiert bereits ein offener Entbannungsantrag.', appealId: Number(existing[0].id) });
+    }
+
+    const [recentDecided] = await pool.query(
+      "SELECT id, status, updated_at FROM moderation_appeals WHERE punishment_id = ? AND status IN ('SHORTENED', 'DENIED') ORDER BY updated_at DESC LIMIT 1",
+      [punishmentId]
+    );
+    if (recentDecided.length > 0) {
+      const cooldownUntil = Number(recentDecided[0].updated_at) + APPEAL_COOLDOWN_MS;
+      if (cooldownUntil > now) {
+        const remaining = formatRemaining(cooldownUntil, now);
+        return res.status(429).json({
+          error: `Nach einer Verkürzung oder Ablehnung kannst du erst nach 14 Tagen einen neuen Entbannungsantrag stellen (verbleibend: ${remaining}).`,
+          cooldownUntil
+        });
+      }
     }
 
     const [ins] = await pool.query(

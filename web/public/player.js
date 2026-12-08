@@ -119,6 +119,18 @@
     toggle.onclick = () => card.classList.toggle('expanded');
 
     const openAppeal = appeals.find(a => a.punishmentId === punishment.id && (a.status === 'OPEN' || a.status === 'IN_PROGRESS'));
+    const cooldownUntil = punishment.cooldownUntil && Number(punishment.cooldownUntil) > Date.now()
+      ? Number(punishment.cooldownUntil)
+      : null;
+
+    let actionHtml;
+    if (openAppeal) {
+      actionHtml = `<button type="button" class="btn btn-secondary btn-block" data-open-appeal="${openAppeal.id}">Aktiven Entbannungsantrag ansehen</button>`;
+    } else if (cooldownUntil) {
+      actionHtml = `<div class="alert error" style="margin:0;text-align:center;">Du kannst nach einer Verkürzung oder Ablehnung erst wieder am <strong>${escapeHtml(formatDateTime(cooldownUntil))}</strong> einen neuen Entbannungsantrag stellen.</div>`;
+    } else {
+      actionHtml = `<button type="button" class="btn btn-primary btn-block" data-create-appeal="${kind}">Entbannungsantrag stellen</button>`;
+    }
 
     body.innerHTML = `
       <div class="detail-grid">
@@ -130,11 +142,7 @@
         <span class="detail-value">${escapeHtml(punishment.remainingText)}</span>
       </div>
       <div style="margin-top:14px;">
-        ${
-          openAppeal
-            ? `<button type="button" class="btn btn-secondary btn-block" data-open-appeal="${openAppeal.id}">Aktiven Entbannungsantrag ansehen</button>`
-            : `<button type="button" class="btn btn-primary btn-block" data-create-appeal="${kind}">Entbannungsantrag stellen</button>`
-        }
+        ${actionHtml}
       </div>
     `;
 
