@@ -225,6 +225,10 @@ public class ConfigManager {
         return getString("discord.channels.rank-log-channel-id", "").trim();
     }
 
+    public String getDiscordBuildLogChannelId() {
+        return getString("discord.channels.build-log-channel-id", "").trim();
+    }
+
     public Map<String, String> getDiscordRankColors() {
         Object sectionObj = getPath("discord.rank-colors");
         Map<String, String> result = new HashMap<>();

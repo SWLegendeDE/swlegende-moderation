@@ -39,6 +39,7 @@ public class ModerationService {
     private final Logger logger;
 
     private final Map<UUID, Punishment> activeMuteCache = new ConcurrentHashMap<>();
+    private final Set<UUID> buildModePlayers = ConcurrentHashMap.newKeySet();
     private final List<String> activeBannedNamesCache = new CopyOnWriteArrayList<>();
     private final List<String> activeMutedNamesCache = new CopyOnWriteArrayList<>();
 
@@ -158,6 +159,35 @@ public class ModerationService {
 
     public void evictPlayer(UUID uuid) {
         activeMuteCache.remove(uuid);
+        buildModePlayers.remove(uuid);
+    }
+
+    public void clearBuildMode(UUID uuid) {
+        buildModePlayers.remove(uuid);
+    }
+
+    public boolean toggleBuildMode(CommandSource actor, Player target) {
+        UUID targetUuid = target.getUniqueId();
+        boolean enabled;
+        if (buildModePlayers.contains(targetUuid)) {
+            buildModePlayers.remove(targetUuid);
+            enabled = false;
+        } else {
+            buildModePlayers.add(targetUuid);
+            enabled = true;
+        }
+
+        byte[] payload = (enabled ? "BUILD:ON" : "BUILD:OFF").getBytes(StandardCharsets.UTF_8);
+        String serverName = target.getCurrentServer()
+                .map(conn -> {
+                    conn.sendPluginMessage(MUTE_SYNC_CHANNEL, payload);
+                    return conn.getServerInfo().getName();
+                })
+                .orElse("Unknown");
+
+        String actorName = actor instanceof Player p ? p.getUsername() : CONSOLE_ACTOR_NAME;
+        discordBot.logBuildToggle(actorName, target.getUsername(), serverName, enabled);
+        return enabled;
     }
 
     // -------------------------------------------------------------------------

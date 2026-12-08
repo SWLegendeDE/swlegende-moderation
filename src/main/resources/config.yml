@@ -93,6 +93,8 @@ discord:
     kick-log-channel-id: "1579440935841038417"
     # Kanal für den LuckPerms Rang-Log (Embed-Farbe links = Farbe des Rangs):
     rank-log-channel-id: "1579440938705752064"
+    # Kanal für den Build-Modus-Log (Grün = An, Rot = Aus):
+    build-log-channel-id: "1579440925095239772"
 
   # Embed-Farben (Hex) für den LuckPerms Rang-Log (Fallback: Farbe aus LuckPerms-Prefix)
   rank-colors:

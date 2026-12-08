@@ -318,6 +318,26 @@ public class DiscordBotService {
         }
     }
 
+    public void logBuildToggle(String actorName, String targetName, String serverName, boolean enabled) {
+        JDA current = this.jda;
+        if (current == null) {
+            return;
+        }
+        String logChannelId = config.getDiscordBuildLogChannelId();
+        TextChannel logChannel = resolveTextChannel(current, logChannelId, "Build-Log-Kanal");
+        if (logChannel != null) {
+            String line = String.format("%s toggled build mode of %s on server %s", actorName, targetName, serverName);
+            MessageEmbed embed = new EmbedBuilder()
+                    .setColor(enabled ? COLOR_LOG_REMOVE : COLOR_LOG_PUNISH)
+                    .setDescription(line)
+                    .build();
+            logChannel.sendMessageEmbeds(embed).queue(
+                    null,
+                    err -> logger.warn("Konnte Build-Log nicht in Kanal {} senden: {}", logChannelId, err.getMessage())
+            );
+        }
+    }
+
     // -------------------------------------------------------------------------
     // Embed Builders (Exaktes Layout nach Screenshots 4 & 5)
     // -------------------------------------------------------------------------

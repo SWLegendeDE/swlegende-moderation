@@ -107,6 +107,7 @@ public class ModerationListener {
      */
     @Subscribe
     public void onServerPostConnect(ServerPostConnectEvent event) {
+        moderationService.clearBuildMode(event.getPlayer().getUniqueId());
         moderationService.syncCurrentMuteStateToBackend(event.getPlayer());
     }
 

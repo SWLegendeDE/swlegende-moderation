@@ -28,12 +28,16 @@ public final class Permissions {
     public static final String MUTE_BYPASS = "moderation.mute.bypass";
     public static final String MUTE_BYPASS_OVERRIDE = "moderation.mute.bypass.override";
 
-    // Unban / Unmute / Kick Permissions
+    // Unban / Unmute / Kick / Build Permissions
     public static final String UNBAN = "moderation.unban";
     public static final String UNMUTE = "moderation.unmute";
     public static final String KICK = "moderation.kick";
     public static final String KICK_BYPASS = "moderation.kick.bypass";
     public static final String KICK_BYPASS_OVERRIDE = "moderation.kick.bypass.override";
+    public static final String BUILD = "build.use";
+    public static final String BUILD_OTHERS = "build.others";
+    public static final String MOD_BUILD = "moderation.build";
+    public static final String MOD_BUILD_OTHERS = "moderation.build.others";
 
     // Shorten Permissions
     public static final String SHORTEN_BAN = "moderation.shorten.ban";
@@ -115,6 +119,14 @@ public final class Permissions {
         return checkWithParents(source, RELOAD, ADMIN, ALL);
     }
 
+    public static boolean canUseBuild(CommandSource source) {
+        return checkWithParents(source, BUILD, MOD_BUILD, ALL);
+    }
+
+    public static boolean canUseBuildOthers(CommandSource source) {
+        return checkWithParents(source, BUILD_OTHERS, MOD_BUILD_OTHERS, ALL);
+    }
+
     private static boolean checkWithParents(CommandSource source, String specific, String... parents) {
         Tristate specificState = source.getPermissionValue(specific);
         if (specificState == Tristate.FALSE) {
@@ -151,6 +163,8 @@ public final class Permissions {
                 "moderation.kick - Zugriff auf /kick <Spieler> [Grund]",
                 "moderation.kick.bypass - Schutz vor Kicks",
                 "moderation.kick.bypass.override - Darf Spieler mit kick.bypass kicken",
+                "build.use (oder moderation.build) - Eigener Build-Modus (/build)",
+                "build.others (oder moderation.build.others) - Build-Modus für andere (/build <Spieler>)",
                 "moderation.shorten.ban - Bans verkürzen (/shorten ban, /shortenban)",
                 "moderation.shorten.mute - Mutes verkürzen (/shorten mute, /shortenmute)",
                 "moderation.shorten.* - Bans & Mutes verkürzen",

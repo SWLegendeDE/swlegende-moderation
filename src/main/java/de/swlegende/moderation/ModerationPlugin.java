@@ -139,6 +139,10 @@ public class ModerationPlugin {
                 new KickCommand(server, moderationService, messageService)
         );
         cm.register(
+                cm.metaBuilder("build").plugin(this).build(),
+                new BuildCommand(server, moderationService, messageService)
+        );
+        cm.register(
                 cm.metaBuilder("shorten").aliases("shortenban", "shortenmute", "verkuerzen").plugin(this).build(),
                 new ShortenCommand(moderationService, messageService)
         );
