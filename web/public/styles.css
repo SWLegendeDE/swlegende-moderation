@@ -415,6 +415,14 @@ a:hover {
   border-bottom-left-radius: 4px;
 }
 
+.chat-msg.blurred {
+  filter: blur(5px);
+  user-select: none;
+  -webkit-user-select: none;
+  pointer-events: none;
+  opacity: 0.72;
+}
+
 .immutable-hint {
   font-size: 0.8rem;
   color: var(--text-dim);

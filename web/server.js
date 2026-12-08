@@ -684,6 +684,23 @@ app.get('/ea/api/player/appeals/:id', requirePlayer, async (req, res, next) => {
     );
 
     const now = Date.now();
+    const isClosed = ['ACCEPTED', 'SHORTENED', 'DENIED'].includes(appeal.status);
+    let lastStaffIdx = -1;
+    if (isClosed) {
+      for (let i = msgs.length - 1; i >= 0; i--) {
+        if (msgs[i].sender_type === 'STAFF') {
+          lastStaffIdx = i;
+          break;
+        }
+      }
+    }
+
+    const redactText = original => {
+      const len = Math.max(36, Math.min(220, String(original || '').length));
+      const base = 'Diese Nachricht wurde nach Abschluss des Entbannungsantrags aus Datenschutzgründen ausgeblendet. ';
+      return base.repeat(Math.ceil(len / base.length)).slice(0, len);
+    };
+
     res.json({
       appeal: {
         id: Number(appeal.id),
@@ -698,15 +715,19 @@ app.get('/ea/api/player/appeals/:id', requirePlayer, async (req, res, next) => {
         updatedAt: Number(appeal.updated_at)
       },
       punishment: formatPunishmentDto(pRows[0] || null, now),
-      messages: msgs.map(m => ({
-        id: Number(m.id),
-        senderType: m.sender_type,
-        // Staff-Namen werden gegenüber Spielern IMMER anonymisiert!
-        senderLabel: m.sender_type === 'PLAYER' ? 'Du' : 'SWLegende.de Moderator',
-        content: m.content,
-        decisionType: m.decision_type,
-        createdAt: Number(m.created_at)
-      }))
+      messages: msgs.map((m, idx) => {
+        const blurred = isClosed && m.sender_type !== 'DECISION' && idx !== lastStaffIdx;
+        return {
+          id: Number(m.id),
+          senderType: m.sender_type,
+          // Staff-Namen werden gegenüber Spielern IMMER anonymisiert!
+          senderLabel: m.sender_type === 'PLAYER' ? 'Du' : 'SWLegende.de Moderator',
+          content: blurred ? redactText(m.content) : m.content,
+          blurred,
+          decisionType: m.decision_type,
+          createdAt: Number(m.created_at)
+        };
+      })
     });
   } catch (err) {
     next(err);
@@ -1128,10 +1149,32 @@ app.post('/ea/api/staff/appeals/:id/decision', requireStaff, async (req, res, ne
       [newStatus, decision, note || null, decisionDurationText, now, appealId]
     );
 
+    const templateKey = String(req.body?.template || '').trim().toUpperCase();
+    const presetMessages = {
+      TEAM_ERROR:
+        'Heyho,\n\nvielen Dank für deinen Entbannungsantrag und dein Interesse an SWLegende.de!\n\nWir haben uns um deinen Entbannungsantrag gekümmert und mussten feststellen, dass es sich bei der Strafe um einen Fehler unsererseits handelte.\nDaher haben wir deine Strafe umgehend aufgehoben. Wir entschuldigen uns für alle entstandenen Unannehmlichkeiten!\n\nWir wünschen dir weiterhin viel Spaß auf SWLegende.de und noch einen schönen Tag!',
+      APOLOGY_ACCEPTED:
+        'Heyho,\n\nvielen Dank für deinen Entbannungsantrag und deine ehrliche Entschuldigung!\n\nNach Prüfung deines Antrags haben wir uns dazu entschieden, dir eine weitere Chance zu geben und deine Strafe aufzuheben. Bitte achte in Zukunft darauf, dich an alle Serverregeln zu halten.\n\nWir wünschen dir weiterhin viel Spaß auf SWLegende.de!',
+      SHORTEN_STANDARD:
+        `Heyho,\n\nvielen Dank für deinen Entbannungsantrag!\n\nNach sorgfältiger Prüfung haben wir uns dazu entschieden, deine Strafe auf ${decisionDurationText || 'die neue Dauer'} zu verkürzen. Bitte halte dich nach Ablauf der Strafe an alle Regeln auf SWLegende.de.\n\nViele Grüße, dein SWLegende.de Team!`,
+      DENY_STANDARD:
+        'Heyho,\n\nvielen Dank für deinen Entbannungsantrag.\n\nNach sorgfältiger Prüfung konnten wir deinem Antrag leider nicht stattgeben. Deine Strafe bleibt daher bestehen. Du kannst nach 14 Tagen gerne erneut einen Antrag stellen.\n\nViele Grüße, dein SWLegende.de Team!',
+      DENY_INSUFFICIENT:
+        'Heyho,\n\nvielen Dank für deinen Entbannungsantrag.\n\nLeider hat uns deine Begründung nicht überzeugt bzw. wir konnten keine ausreichende Einsicht erkennen. Dein Antrag wurde daher abgelehnt.\n\nViele Grüße, dein SWLegende.de Team!'
+    };
+    const presetContent = presetMessages[templateKey] || null;
+    if (presetContent) {
+      await pool.query(
+        `INSERT INTO moderation_appeal_messages (appeal_id, sender_type, sender_name, content, created_at)
+         VALUES (?, 'STAFF', ?, ?, ?)`,
+        [appealId, actor, presetContent, now]
+      );
+    }
+
     await pool.query(
       `INSERT INTO moderation_appeal_messages (appeal_id, sender_type, sender_name, content, decision_type, created_at)
        VALUES (?, 'DECISION', ?, ?, ?, ?)`,
-      [appealId, actor, decisionBannerContent, decision, now]
+      [appealId, actor, decisionBannerContent, decision, now + 1]
     );
 
     const catLabel = appeal.appeal_category === 'MISTAKE' ? 'Es gab einen Fehler' : 'Entschuldigung';

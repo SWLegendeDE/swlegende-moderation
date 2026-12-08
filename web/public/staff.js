@@ -327,21 +327,35 @@
         desc: 'Der Spieler wird sofort automatisch auf dem Minecraft-Server entbannt / entmutet und erhält die offizielle SWLegende.de Annahme-Nachricht.',
         btnText: 'Jetzt annehmen & aufheben',
         btnClass: 'btn btn-success',
-        showDuration: false
+        showDuration: false,
+        templates: [
+          ['TEAM_ERROR', 'Fehler vom Team (Fehlbann / Fehlmute)'],
+          ['APOLOGY_ACCEPTED', 'Entschuldigung angenommen'],
+          ['NONE', 'Keine Vorlage (nur Entscheidungs-Banner)']
+        ]
       },
       SHORTEN: {
         title: 'Strafe verkürzen',
         desc: 'Gib die neue verbleibende Dauer an (z. B. 12h, 1d, 3d, 7d, 14d, 1M). Die Strafe wird automatisch auf dem Server angepasst.',
         btnText: 'Strafe verkürzen',
         btnClass: 'btn btn-warning',
-        showDuration: true
+        showDuration: true,
+        templates: [
+          ['SHORTEN_STANDARD', 'Standard-Antwort (Strafe verkürzt)'],
+          ['NONE', 'Keine Vorlage (nur Entscheidungs-Banner)']
+        ]
       },
       DENY: {
         title: 'Entbannungsantrag ablehnen',
         desc: 'Der Antrag wird geschlossen, die Strafe bleibt unverändert bestehen und der Spieler erhält die Ablehnungs-Nachricht.',
         btnText: 'Jetzt ablehnen',
         btnClass: 'btn btn-danger',
-        showDuration: false
+        showDuration: false,
+        templates: [
+          ['DENY_STANDARD', 'Standard-Antwort (Antrag abgelehnt)'],
+          ['DENY_INSUFFICIENT', 'Unzureichende Begründung / Keine Einsicht'],
+          ['NONE', 'Keine Vorlage (nur Entscheidungs-Banner)']
+        ]
       }
     }[type];
 
@@ -349,6 +363,9 @@
     $('decisionModalDesc').textContent = config.desc;
     $('decisionDurationField').classList.toggle('hidden', !config.showDuration);
     $('decisionDurationInput').required = config.showDuration;
+    $('decisionTemplateSelect').innerHTML = config.templates
+      .map(([val, label]) => `<option value="${escapeHtml(val)}">${escapeHtml(label)}</option>`)
+      .join('');
     $('decisionModalSubmit').textContent = config.btnText;
     $('decisionModalSubmit').className = config.btnClass;
     $('decisionModal').classList.remove('hidden');
@@ -459,7 +476,8 @@
         method: 'POST',
         body: JSON.stringify({
           decision: state.pendingDecision,
-          duration: $('decisionDurationInput').value
+          duration: $('decisionDurationInput').value,
+          template: $('decisionTemplateSelect').value
         })
       });
       $('decisionModal').classList.add('hidden');

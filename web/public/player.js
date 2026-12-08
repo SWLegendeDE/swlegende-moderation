@@ -262,8 +262,9 @@
         return renderDecisionBanner(m);
       }
       const cls = m.senderType === 'PLAYER' ? 'outgoing' : 'incoming';
+      const blurCls = m.blurred ? ' blurred' : '';
       return `
-        <div class="chat-msg ${cls}">
+        <div class="chat-msg ${cls}${blurCls}">
           <div class="chat-meta">
             <span>${escapeHtml(m.senderLabel)}</span>
             <span>•</span>
