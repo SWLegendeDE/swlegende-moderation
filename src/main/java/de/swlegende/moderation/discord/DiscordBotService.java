@@ -284,8 +284,8 @@ public class DiscordBotService {
         if (current == null) {
             return;
         }
-        String logChannelId = config.getDiscordBanLogChannelId();
-        TextChannel logChannel = resolveTextChannel(current, logChannelId, "Ban-Log-Kanal");
+        String logChannelId = config.getDiscordKickLogChannelId();
+        TextChannel logChannel = resolveTextChannel(current, logChannelId, "Kick-Log-Kanal");
         if (logChannel != null) {
             String line = String.format("%s kicked %s [%s]", actorName, targetName, reason);
             MessageEmbed compact = new EmbedBuilder()

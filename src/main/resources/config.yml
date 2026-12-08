@@ -89,6 +89,8 @@ discord:
     ban-log-channel-id: "1579440929448923236"
     # Kanal für die kompakten Mute-Logs (Rot = Mute, Grün = Unmute, Gelb = Verkürzt):
     mute-log-channel-id: "1579440931902324806"
+    # Kanal für die kompakten Kick-Logs (Orange = Kick):
+    kick-log-channel-id: "1579440935841038417"
 
   # Thread-Einstellungen
   threads:

@@ -217,6 +217,10 @@ public class ConfigManager {
         return getString("discord.channels.mute-log-channel-id", "").trim();
     }
 
+    public String getDiscordKickLogChannelId() {
+        return getString("discord.channels.kick-log-channel-id", "").trim();
+    }
+
     public String getDiscordThreadNameFormat() {
         return getString("discord.threads.name-format", "{player}-{timestamp}");
     }
