@@ -277,6 +277,32 @@ async function initDatabase() {
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
   `);
 
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS moderation_chat_messages (
+      id BIGINT AUTO_INCREMENT PRIMARY KEY,
+      player_uuid VARCHAR(36) NOT NULL,
+      player_name VARCHAR(32) NOT NULL,
+      server_name VARCHAR(64) NOT NULL,
+      message TEXT NOT NULL,
+      created_at BIGINT NOT NULL,
+      INDEX idx_chat_player_time (player_uuid, created_at)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
+  `);
+
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS moderation_chatlog_snapshots (
+      id BIGINT AUTO_INCREMENT PRIMARY KEY,
+      punishment_id BIGINT NULL,
+      player_uuid VARCHAR(36) NOT NULL,
+      player_name VARCHAR(32) NOT NULL,
+      created_by VARCHAR(64) NOT NULL,
+      messages_json LONGTEXT NOT NULL,
+      message_count INT NOT NULL DEFAULT 0,
+      created_at BIGINT NOT NULL,
+      INDEX idx_chatlog_punishment (punishment_id)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
+  `);
+
   // Ensure initial admin account exists
   const [admins] = await pool.query("SELECT id FROM moderation_staff_users WHERE role = 'ADMIN' LIMIT 1");
   if (admins.length === 0 && INIT_ADMIN_PASS) {
@@ -786,6 +812,47 @@ app.get('/ea/api/staff/appeals/:id', requireStaff, async (req, res, next) => {
     );
 
     const now = Date.now();
+    let chatlog = null;
+    let chatlogSnapshotId = null;
+    if (appeal.punishment_type === 'MUTE') {
+      chatlog = [];
+      try {
+        const [snapRows] = await pool.query(
+          'SELECT id, messages_json FROM moderation_chatlog_snapshots WHERE punishment_id = ? ORDER BY id DESC LIMIT 1',
+          [appeal.punishment_id]
+        );
+        if (snapRows.length > 0) {
+          chatlogSnapshotId = Number(snapRows[0].id);
+          const parsed = JSON.parse(snapRows[0].messages_json || '[]');
+          if (Array.isArray(parsed)) {
+            chatlog = parsed.map(item => ({
+              server: String(item.server || 'Lobby'),
+              message: String(item.message || ''),
+              createdAt: Number(item.createdAt || 0)
+            }));
+          }
+        } else {
+          const refTime = pRows[0]?.created_at ? Number(pRows[0].created_at) : Number(appeal.created_at);
+          const since = refTime - 24 * 60 * 60 * 1000;
+          const [msgRows] = await pool.query(
+            `SELECT server_name, message, created_at
+             FROM moderation_chat_messages
+             WHERE player_uuid = ? AND created_at >= ? AND created_at <= ?
+             ORDER BY created_at ASC
+             LIMIT 500`,
+            [appeal.player_uuid, since, refTime]
+          );
+          chatlog = msgRows.map(r => ({
+            server: String(r.server_name || 'Lobby'),
+            message: String(r.message || ''),
+            createdAt: Number(r.created_at)
+          }));
+        }
+      } catch (_) {
+        chatlog = [];
+      }
+    }
+
     res.json({
       appeal: {
         id: Number(appeal.id),
@@ -806,6 +873,8 @@ app.get('/ea/api/staff/appeals/:id', requireStaff, async (req, res, next) => {
         updatedAt: Number(appeal.updated_at)
       },
       punishment: formatPunishmentDto(pRows[0] || null, now),
+      chatlog,
+      chatlogSnapshotId,
       messages: msgs.map(m => ({
         id: Number(m.id),
         senderType: m.sender_type,

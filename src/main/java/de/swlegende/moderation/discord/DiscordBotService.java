@@ -13,12 +13,16 @@ import net.dv8tion.jda.api.entities.MessageEmbed;
 import net.dv8tion.jda.api.entities.channel.concrete.TextChannel;
 import net.dv8tion.jda.api.entities.channel.concrete.ThreadChannel;
 import net.dv8tion.jda.api.requests.GatewayIntent;
+import net.dv8tion.jda.api.utils.FileUpload;
 import org.slf4j.Logger;
 
 import java.awt.Color;
+import java.nio.charset.StandardCharsets;
 import java.sql.SQLException;
 import java.time.Instant;
 import java.util.EnumSet;
+import java.util.List;
+import java.util.UUID;
 import java.util.concurrent.ExecutorService;
 
 /**
@@ -405,6 +409,93 @@ public class DiscordBotService {
         }
     }
 
+    public void logChatlog(
+            long snapshotId,
+            UUID targetUuid,
+            String targetName,
+            String actorName,
+            List<PunishmentRepository.ChatMessageRecord> messages
+    ) {
+        JDA current = this.jda;
+        if (current == null) {
+            return;
+        }
+        String channelId = config.getDiscordChatlogChannelId();
+        TextChannel channel = resolveTextChannel(current, channelId, "Chatlog-Kanal");
+        if (channel == null) {
+            return;
+        }
+
+        String brandName = config.getDiscordBrandName();
+        String footerText = config.getDiscordFooterText();
+        String iconUrl = nullableUrl(config.getDiscordBrandIconUrl());
+        String avatarUrl = buildAvatarUrl(targetUuid, targetName);
+
+        int total = messages.size();
+        StringBuilder preview = new StringBuilder();
+        if (total == 0) {
+            preview.append("Keine Chat-Nachrichten in den letzten 24 Stunden gefunden.");
+        } else {
+            int startIdx = Math.max(0, total - 12);
+            preview.append("```txt\n");
+            for (int i = startIdx; i < total; i++) {
+                PunishmentRepository.ChatMessageRecord msg = messages.get(i);
+                String ts = DurationUtil.formatTimestamp(msg.createdAt(), config.getZoneId());
+                String safeMsg = msg.message().replace("```", "'''");
+                String line = "[" + ts + "] [" + msg.serverName() + "] " + targetName + ": " + safeMsg + "\n";
+                if (preview.length() + line.length() > 980) {
+                    break;
+                }
+                preview.append(line);
+            }
+            preview.append("```");
+            if (startIdx > 0) {
+                preview.append("\n*Zeige die letzten ").append(total - startIdx).append(" von ").append(total).append(" Nachrichten. Vollständiger Verlauf im Anhang.*");
+            }
+        }
+
+        EmbedBuilder eb = new EmbedBuilder()
+                .setColor(new Color(0x00BCD4))
+                .setAuthor(brandName, null, iconUrl)
+                .setTitle("Chatlog #" + snapshotId + " — " + targetName)
+                .setDescription("Gespeicherter Chatverlauf der letzten 24 Stunden.")
+                .addField("Spieler", targetName, true)
+                .addField("Erstellt von", actorName, true)
+                .addField("Nachrichten (24h)", String.valueOf(total), true)
+                .addField("Vorschau", preview.toString(), false)
+                .setFooter(footerText, iconUrl)
+                .setTimestamp(Instant.now());
+
+        if (avatarUrl != null) {
+            eb.setThumbnail(avatarUrl);
+        }
+
+        if (total > 0) {
+            StringBuilder transcript = new StringBuilder();
+            transcript.append("SWLegende.de Chatlog #").append(snapshotId).append("\n");
+            transcript.append("Spieler: ").append(targetName).append(" (").append(targetUuid).append(")\n");
+            transcript.append("Erstellt von: ").append(actorName).append("\n");
+            transcript.append("Zeitraum: Letzte 24 Stunden (").append(total).append(" Nachrichten)\n");
+            transcript.append("====================================================================\n\n");
+            for (PunishmentRepository.ChatMessageRecord msg : messages) {
+                String ts = DurationUtil.formatTimestamp(msg.createdAt(), config.getZoneId());
+                transcript.append("[").append(ts).append("] [").append(msg.serverName()).append("] ")
+                        .append(targetName).append(": ").append(msg.message()).append("\n");
+            }
+            String safeFileName = "chatlog-" + targetName.replaceAll("[^a-zA-Z0-9_-]", "_") + "-" + snapshotId + ".txt";
+            FileUpload upload = FileUpload.fromData(transcript.toString().getBytes(StandardCharsets.UTF_8), safeFileName);
+            channel.sendMessageEmbeds(eb.build()).addFiles(upload).queue(
+                    null,
+                    err -> logger.warn("Konnte Chatlog #{} nicht in Kanal {} senden: {}", snapshotId, channelId, err.getMessage())
+            );
+        } else {
+            channel.sendMessageEmbeds(eb.build()).queue(
+                    null,
+                    err -> logger.warn("Konnte Chatlog #{} nicht in Kanal {} senden: {}", snapshotId, channelId, err.getMessage())
+            );
+        }
+    }
+
     // -------------------------------------------------------------------------
     // Embed Builders (Exaktes Layout nach Screenshots 4 & 5)
     // -------------------------------------------------------------------------
@@ -552,13 +643,17 @@ public class DiscordBotService {
     }
 
     private String buildAvatarUrl(Punishment p) {
+        return buildAvatarUrl(p.targetUuid(), p.targetName());
+    }
+
+    private String buildAvatarUrl(UUID uuid, String name) {
         String template = config.getDiscordAvatarUrlTemplate();
-        if (template.isBlank()) {
+        if (template.isBlank() || uuid == null) {
             return null;
         }
         return template
-                .replace("{uuid}", p.targetUuid().toString().replace("-", ""))
-                .replace("{name}", p.targetName());
+                .replace("{uuid}", uuid.toString().replace("-", ""))
+                .replace("{name}", name != null ? name : "");
     }
 
     private static String nullableUrl(String url) {

@@ -151,6 +151,10 @@ public class ModerationPlugin {
                 new BuildCommand(server, moderationService, messageService)
         );
         cm.register(
+                cm.metaBuilder("chatlog").aliases("cl").plugin(this).build(),
+                new ChatlogCommand(server, moderationService, messageService)
+        );
+        cm.register(
                 cm.metaBuilder("verify").aliases("link", "ea").plugin(this).build(),
                 new VerifyCommand(configManager, repository, messageService, executor, logger)
         );

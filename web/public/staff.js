@@ -181,10 +181,16 @@
     return cat === 'MISTAKE' ? 'Es gab einen Fehler' : 'Entschuldigung';
   }
 
+  function formatShortTime(ms) {
+    const d = new Date(Number(ms));
+    const pad = n => String(n).padStart(2, '0');
+    return `${pad(d.getDate())}.${pad(d.getMonth() + 1)} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  }
+
   async function openAppeal(appealId, silent = false) {
     state.currentAppealId = appealId;
     const data = await api(`/ea/api/staff/appeals/${appealId}`);
-    const { appeal, punishment, messages } = data;
+    const { appeal, punishment, messages, chatlog, chatlogSnapshotId } = data;
 
     $('detailPlayerAvatar').src = appeal.playerAvatarUrl;
     $('detailPlayerName').textContent = appeal.playerName;
@@ -266,6 +272,36 @@
         </div>
       `;
     }).join('');
+
+    // 24h Chatlog-Seitenpanel nur für Mute-Entbannungsanträge anzeigen
+    const detailGrid = $('staffDetailGrid');
+    const chatlogPanel = $('staffChatlogPanel');
+    if (appeal.punishmentType === 'MUTE') {
+      detailGrid.classList.add('has-chatlog');
+      chatlogPanel.classList.remove('hidden');
+      const entries = Array.isArray(chatlog) ? chatlog : [];
+      $('staffChatlogCount').textContent = `${entries.length} ${entries.length === 1 ? 'Nachricht' : 'Nachrichten'}`;
+      $('staffChatlogSubtitle').textContent = chatlogSnapshotId
+        ? `Snapshot #${chatlogSnapshotId} • Letzte 24h vor dem Mute`
+        : 'Letzte 24 Stunden vor dem Mute';
+
+      if (entries.length === 0) {
+        $('staffChatlogList').innerHTML = '<div class="chatlog-empty">Keine Chat-Nachrichten in den letzten 24 Stunden vor diesem Mute gespeichert.</div>';
+      } else {
+        $('staffChatlogList').innerHTML = entries.map(entry => `
+          <div class="chatlog-entry">
+            <div class="chatlog-entry-meta">
+              <span class="chatlog-time">${formatShortTime(entry.createdAt)}</span>
+              <span class="chatlog-server">${escapeHtml(entry.server)}</span>
+            </div>
+            <div class="chatlog-text">${escapeHtml(entry.message)}</div>
+          </div>
+        `).join('');
+      }
+    } else {
+      detailGrid.classList.remove('has-chatlog');
+      chatlogPanel.classList.add('hidden');
+    }
 
     if (!silent) {
       $('staffListSection').classList.add('hidden');

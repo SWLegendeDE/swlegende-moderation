@@ -6,7 +6,7 @@
   <title>SWLegende.de — Team-Moderation Dashboard</title>
   <meta name="description" content="SWLegende.de Moderations-Dashboard für Entbannungsanträge und Team-Verwaltung." />
   <link rel="icon" type="image/png" href="/ea/assets/SWLegendeDE.png" />
-  <link rel="stylesheet" href="/ea/styles.css" />
+  <link rel="stylesheet" href="/ea/styles.css?v=3" />
 </head>
 <body>
   <!-- Staff Login View -->
@@ -89,44 +89,60 @@
             <div id="staffClaimActions" style="display:flex;gap:8px;"></div>
           </div>
 
-          <div class="card">
-            <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:14px;">
-              <div class="staff-appeal-player">
-                <img id="detailPlayerAvatar" src="" alt="Spieler Kopf" />
+          <div id="staffDetailGrid" class="appeal-detail-grid">
+            <div class="appeal-detail-main">
+              <div class="card">
+                <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:14px;">
+                  <div class="staff-appeal-player">
+                    <img id="detailPlayerAvatar" src="" alt="Spieler Kopf" />
+                    <div>
+                      <div id="detailPlayerName" style="font-size:1.1rem;font-weight:700;"></div>
+                      <div id="detailAppealSubtitle" style="font-size:0.85rem;color:var(--text-muted);"></div>
+                    </div>
+                  </div>
+                  <div id="detailStatusBadge"></div>
+                </div>
+                <div id="staffPunishmentGrid" class="detail-grid" style="margin-top:12px;border-top:1px solid var(--border);"></div>
+
+                <!-- Decision Buttons (Visible when claimed by me) -->
+                <div id="staffDecisionPanel" class="hidden" style="margin-top:16px;padding-top:16px;border-top:1px solid var(--border);">
+                  <div style="font-size:0.86rem;font-weight:700;color:var(--text-muted);">Entscheidung treffen (wird automatisch auf dem Minecraft-Server ausgeführt):</div>
+                  <div class="decision-bar">
+                    <button type="button" id="btnDecisionAccept" class="btn btn-success">✓ Annehmen (Aufheben)</button>
+                    <button type="button" id="btnDecisionShorten" class="btn btn-warning">⏱ Strafe verkürzen</button>
+                    <button type="button" id="btnDecisionDeny" class="btn btn-danger">✕ Ablehnen</button>
+                  </div>
+                </div>
+              </div>
+
+              <div class="card">
+                <h2 class="card-title">Konversation</h2>
+                <div id="staffChatFeed" class="chat-feed"></div>
+
+                <div id="staffReplyBox" class="hidden" style="margin-top:20px;padding-top:16px;border-top:1px solid var(--border);">
+                  <div id="staffReplyError" class="alert error hidden"></div>
+                  <form id="staffReplyForm">
+                    <div class="field">
+                      <label for="staffReplyInput">Antwort senden (wird dem Spieler anonym als „SWLegende.de Moderator“ angezeigt)</label>
+                      <textarea id="staffReplyInput" placeholder="Antwort an den Spieler..." maxlength="4000" required></textarea>
+                    </div>
+                    <button type="submit" id="staffReplySubmitBtn" class="btn btn-primary">Nachricht senden</button>
+                  </form>
+                </div>
+              </div>
+            </div>
+
+            <!-- 24h Chatlog Panel (nur bei Mute-Entbannungsanträgen sichtbar) -->
+            <aside id="staffChatlogPanel" class="card chatlog-panel hidden">
+              <div class="chatlog-header">
                 <div>
-                  <div id="detailPlayerName" style="font-size:1.1rem;font-weight:700;"></div>
-                  <div id="detailAppealSubtitle" style="font-size:0.85rem;color:var(--text-muted);"></div>
+                  <h2 class="card-title" style="margin:0;">Chatlog (24h)</h2>
+                  <div id="staffChatlogSubtitle" style="font-size:0.8rem;color:var(--text-muted);margin-top:2px;">Nachrichten der letzten 24 Stunden vor dem Mute</div>
                 </div>
+                <span id="staffChatlogCount" class="badge open">0</span>
               </div>
-              <div id="detailStatusBadge"></div>
-            </div>
-            <div id="staffPunishmentGrid" class="detail-grid" style="margin-top:12px;border-top:1px solid var(--border);"></div>
-
-            <!-- Decision Buttons (Visible when claimed by me) -->
-            <div id="staffDecisionPanel" class="hidden" style="margin-top:16px;padding-top:16px;border-top:1px solid var(--border);">
-              <div style="font-size:0.86rem;font-weight:700;color:var(--text-muted);">Entscheidung treffen (wird automatisch auf dem Minecraft-Server ausgeführt):</div>
-              <div class="decision-bar">
-                <button type="button" id="btnDecisionAccept" class="btn btn-success">✓ Annehmen (Aufheben)</button>
-                <button type="button" id="btnDecisionShorten" class="btn btn-warning">⏱ Strafe verkürzen</button>
-                <button type="button" id="btnDecisionDeny" class="btn btn-danger">✕ Ablehnen</button>
-              </div>
-            </div>
-          </div>
-
-          <div class="card">
-            <h2 class="card-title">Konversation</h2>
-            <div id="staffChatFeed" class="chat-feed"></div>
-
-            <div id="staffReplyBox" class="hidden" style="margin-top:20px;padding-top:16px;border-top:1px solid var(--border);">
-              <div id="staffReplyError" class="alert error hidden"></div>
-              <form id="staffReplyForm">
-                <div class="field">
-                  <label for="staffReplyInput">Antwort senden (wird dem Spieler anonym als „SWLegende.de Moderator“ angezeigt)</label>
-                  <textarea id="staffReplyInput" placeholder="Antwort an den Spieler..." maxlength="4000" required></textarea>
-                </div>
-                <button type="submit" id="staffReplySubmitBtn" class="btn btn-primary">Nachricht senden</button>
-              </form>
-            </div>
+              <div id="staffChatlogList" class="chatlog-list"></div>
+            </aside>
           </div>
         </section>
 
@@ -193,6 +209,6 @@
     </div>
   </div>
 
-  <script src="/ea/staff.js"></script>
+  <script src="/ea/staff.js?v=3"></script>
 </body>
 </html>

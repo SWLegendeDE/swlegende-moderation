@@ -11,6 +11,8 @@ import de.swlegende.moderation.model.Punishment;
 import de.swlegende.moderation.model.PunishmentType;
 import de.swlegende.moderation.util.DurationUtil;
 import de.swlegende.moderation.util.Permissions;
+import net.dv8tion.jda.api.utils.data.DataArray;
+import net.dv8tion.jda.api.utils.data.DataObject;
 import org.slf4j.Logger;
 
 import java.nio.charset.StandardCharsets;
@@ -331,6 +333,11 @@ public class ModerationService {
                     syncMuteToBackend(player, saved);
                     player.sendMessage(messages.buildMuteMessage(saved, now));
                 });
+                try {
+                    captureChatlogSnapshot(saved.id(), target.uuid(), target.username(), actorName);
+                } catch (SQLException ex) {
+                    logger.warn("Konnte automatischen 24h-Chatlog für Mute #{} nicht speichern: {}", saved.id(), ex.getMessage());
+                }
                 notifyService.notifyMute(saved);
             }
 
@@ -468,6 +475,78 @@ public class ModerationService {
             } catch (SQLException ex) {
                 logger.error("Datenbankfehler beim Verkürzen von {} für {}", type, targetOrId, ex);
                 actor.sendMessage(messages.error("Datenbankfehler beim Verkürzen der Strafe."));
+            }
+        });
+    }
+
+    // -------------------------------------------------------------------------
+    // Chatlogs (24h Snapshot & /chatlog Command)
+    // -------------------------------------------------------------------------
+
+    private record ChatlogSnapshotResult(long snapshotId, List<PunishmentRepository.ChatMessageRecord> messages) {
+    }
+
+    private ChatlogSnapshotResult captureChatlogSnapshot(
+            Long punishmentId,
+            UUID targetUuid,
+            String targetName,
+            String actorName
+    ) throws SQLException {
+        long now = System.currentTimeMillis();
+        long since24h = now - 24L * 60L * 60L * 1000L;
+        List<PunishmentRepository.ChatMessageRecord> recent = repository.findRecentChatMessages(targetUuid, since24h, 500);
+
+        DataArray arr = DataArray.empty();
+        for (PunishmentRepository.ChatMessageRecord msg : recent) {
+            arr.add(DataObject.empty()
+                    .put("server", msg.serverName())
+                    .put("message", msg.message())
+                    .put("createdAt", msg.createdAt()));
+        }
+
+        long snapshotId = repository.insertChatlogSnapshot(
+                punishmentId,
+                targetUuid,
+                targetName,
+                actorName,
+                arr.toString(),
+                recent.size(),
+                now
+        );
+
+        // Alte Chat-Rohdaten (> 48h) nebenbei bereinigen
+        try {
+            repository.deleteOldChatMessages(now - 48L * 60L * 60L * 1000L);
+        } catch (SQLException ignored) {
+        }
+
+        return new ChatlogSnapshotResult(snapshotId, recent);
+    }
+
+    public void createManualChatlogAsync(CommandSource actor, String targetInput) {
+        executor.execute(() -> {
+            Optional<PlayerProfile> resolvedOpt = playerResolver.resolve(targetInput);
+            if (resolvedOpt.isEmpty()) {
+                actor.sendMessage(messages.error("Spieler '" + targetInput + "' wurde nicht gefunden."));
+                return;
+            }
+
+            PlayerProfile target = resolvedOpt.get();
+            String actorName = actor instanceof Player p ? p.getUsername() : CONSOLE_ACTOR_NAME;
+
+            try {
+                ChatlogSnapshotResult result = captureChatlogSnapshot(null, target.uuid(), target.username(), actorName);
+                discordBot.logChatlog(result.snapshotId(), target.uuid(), target.username(), actorName, result.messages());
+
+                actor.sendMessage(messages.prefixed(
+                        "<green>24h-Chatlog <yellow>#" + result.snapshotId() + " <green>für <aqua>"
+                                + MessageService.escapeMiniMessage(target.username())
+                                + " <green>erstellt <dark_gray>(<yellow>" + result.messages().size()
+                                + " Nachrichten<dark_gray>) <green>und in Discord gespeichert."
+                ));
+            } catch (SQLException ex) {
+                logger.error("Fehler beim Erstellen des Chatlogs für {}", target.username(), ex);
+                actor.sendMessage(messages.error("Datenbankfehler beim Erstellen des Chatlogs."));
             }
         });
     }

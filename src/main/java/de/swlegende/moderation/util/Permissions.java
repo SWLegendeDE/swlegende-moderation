@@ -44,10 +44,11 @@ public final class Permissions {
     public static final String SHORTEN_MUTE = "moderation.shorten.mute";
     public static final String SHORTEN_ALL = "moderation.shorten.*";
 
-    // Info / History / Notify / Admin
+    // Info / History / Notify / Chatlog / Admin
     public static final String CHECK = "moderation.check";
     public static final String HISTORY = "moderation.history";
     public static final String NOTIFY = "moderation.notify";
+    public static final String CHATLOG = "moderation.chatlog";
     public static final String ADMIN = "moderation.admin";
     public static final String RELOAD = "moderation.reload";
 
@@ -171,6 +172,7 @@ public final class Permissions {
                 "moderation.check - Aktive Strafen prüfen (/check <Spieler|#ID>)",
                 "moderation.history - Strafverlauf in /check einsehen",
                 "moderation.notify - Team-Benachrichtigungen (/notify on|off)",
+                "moderation.chatlog - 24h-Chatlog erstellen & an Discord senden (/chatlog <Spieler>)",
                 "moderation.admin - Zugriff auf /moderation status & permissions",
                 "moderation.reload - Konfiguration & Discord-Bot neu laden (/moderation reload)"
         );

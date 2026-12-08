@@ -97,6 +97,8 @@ discord:
     build-log-channel-id: "1579440925095239772"
     # Kanal für Benachrichtigungen bei neuen Entbannungsanträgen:
     appeal-notify-channel-id: "1579440946767069244"
+    # Kanal für /chatlog <Spieler> (letzte 24 Stunden):
+    chatlog-channel-id: "1579440943986118677"
 
   # Rollen-IDs, die bei jedem neuen Entbannungsantrag gepingt werden:
   appeal-ping-role-ids:

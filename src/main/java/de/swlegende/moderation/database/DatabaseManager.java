@@ -136,6 +136,28 @@ public class DatabaseManager {
                             created_at BIGINT NOT NULL
                         )
                         """);
+                stmt.executeUpdate("""
+                        CREATE TABLE IF NOT EXISTS moderation_chat_messages (
+                            id INTEGER PRIMARY KEY AUTOINCREMENT,
+                            player_uuid VARCHAR(36) NOT NULL,
+                            player_name VARCHAR(32) NOT NULL,
+                            server_name VARCHAR(64) NOT NULL,
+                            message TEXT NOT NULL,
+                            created_at BIGINT NOT NULL
+                        )
+                        """);
+                stmt.executeUpdate("""
+                        CREATE TABLE IF NOT EXISTS moderation_chatlog_snapshots (
+                            id INTEGER PRIMARY KEY AUTOINCREMENT,
+                            punishment_id BIGINT,
+                            player_uuid VARCHAR(36) NOT NULL,
+                            player_name VARCHAR(32) NOT NULL,
+                            created_by VARCHAR(32) NOT NULL,
+                            messages_json TEXT NOT NULL,
+                            message_count INTEGER NOT NULL,
+                            created_at BIGINT NOT NULL
+                        )
+                        """);
             } else {
                 stmt.executeUpdate("""
                         CREATE TABLE IF NOT EXISTS moderation_punishments (
@@ -185,11 +207,35 @@ public class DatabaseManager {
                             created_at BIGINT NOT NULL
                         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
                         """);
+                stmt.executeUpdate("""
+                        CREATE TABLE IF NOT EXISTS moderation_chat_messages (
+                            id BIGINT AUTO_INCREMENT PRIMARY KEY,
+                            player_uuid VARCHAR(36) NOT NULL,
+                            player_name VARCHAR(32) NOT NULL,
+                            server_name VARCHAR(64) NOT NULL,
+                            message TEXT NOT NULL,
+                            created_at BIGINT NOT NULL
+                        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
+                        """);
+                stmt.executeUpdate("""
+                        CREATE TABLE IF NOT EXISTS moderation_chatlog_snapshots (
+                            id BIGINT AUTO_INCREMENT PRIMARY KEY,
+                            punishment_id BIGINT,
+                            player_uuid VARCHAR(36) NOT NULL,
+                            player_name VARCHAR(32) NOT NULL,
+                            created_by VARCHAR(32) NOT NULL,
+                            messages_json LONGTEXT NOT NULL,
+                            message_count INT NOT NULL,
+                            created_at BIGINT NOT NULL
+                        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
+                        """);
             }
 
             createIndexSafely(stmt, "idx_players_username", "moderation_players (username)");
             createIndexSafely(stmt, "idx_punishments_lookup", "moderation_punishments (target_uuid, type, active)");
             createIndexSafely(stmt, "idx_punishments_active_type", "moderation_punishments (type, active)");
+            createIndexSafely(stmt, "idx_chat_player_time", "moderation_chat_messages (player_uuid, created_at)");
+            createIndexSafely(stmt, "idx_chatlog_punishment", "moderation_chatlog_snapshots (punishment_id)");
         }
     }
 

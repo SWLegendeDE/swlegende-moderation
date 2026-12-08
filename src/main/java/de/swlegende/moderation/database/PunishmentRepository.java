@@ -397,6 +397,104 @@ public class PunishmentRepository {
     }
 
     // -------------------------------------------------------------------------
+    // Chatlogs (24h Chat-Verlauf & Snapshots)
+    // -------------------------------------------------------------------------
+
+    public record ChatMessageRecord(String serverName, String message, long createdAt) {
+    }
+
+    public void insertChatMessage(UUID uuid, String username, String serverName, String message, long createdAt) throws SQLException {
+        String sql = """
+                INSERT INTO moderation_chat_messages (player_uuid, player_name, server_name, message, created_at)
+                VALUES (?, ?, ?, ?, ?)
+                """;
+        try (Connection conn = db.getConnection(); PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setString(1, uuid.toString());
+            ps.setString(2, username);
+            ps.setString(3, serverName != null ? serverName : "Lobby");
+            ps.setString(4, message);
+            ps.setLong(5, createdAt);
+            ps.executeUpdate();
+        }
+    }
+
+    public void deleteOldChatMessages(long cutoffMillis) throws SQLException {
+        String sql = "DELETE FROM moderation_chat_messages WHERE created_at < ?";
+        try (Connection conn = db.getConnection(); PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setLong(1, cutoffMillis);
+            ps.executeUpdate();
+        }
+    }
+
+    public List<ChatMessageRecord> findRecentChatMessages(UUID uuid, long sinceMillis, int limit) throws SQLException {
+        String sql = """
+                SELECT server_name, message, created_at
+                FROM moderation_chat_messages
+                WHERE player_uuid = ? AND created_at >= ?
+                ORDER BY created_at DESC
+                LIMIT ?
+                """;
+        List<ChatMessageRecord> reversed = new ArrayList<>();
+        try (Connection conn = db.getConnection(); PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setString(1, uuid.toString());
+            ps.setLong(2, sinceMillis);
+            ps.setInt(3, limit);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    reversed.add(new ChatMessageRecord(
+                            rs.getString("server_name"),
+                            rs.getString("message"),
+                            rs.getLong("created_at")
+                    ));
+                }
+            }
+        }
+        // Chronologisch (älteste zuerst) zurückgeben
+        List<ChatMessageRecord> chronological = new ArrayList<>(reversed.size());
+        for (int i = reversed.size() - 1; i >= 0; i--) {
+            chronological.add(reversed.get(i));
+        }
+        return chronological;
+    }
+
+    public long insertChatlogSnapshot(
+            Long punishmentId,
+            UUID uuid,
+            String username,
+            String createdBy,
+            String messagesJson,
+            int messageCount,
+            long createdAt
+    ) throws SQLException {
+        String sql = """
+                INSERT INTO moderation_chatlog_snapshots (
+                    punishment_id, player_uuid, player_name, created_by, messages_json, message_count, created_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?)
+                """;
+        try (Connection conn = db.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql, Statement.RETURN_GENERATED_KEYS)) {
+            if (punishmentId != null) {
+                ps.setLong(1, punishmentId);
+            } else {
+                ps.setNull(1, Types.BIGINT);
+            }
+            ps.setString(2, uuid.toString());
+            ps.setString(3, username);
+            ps.setString(4, createdBy);
+            ps.setString(5, messagesJson);
+            ps.setInt(6, messageCount);
+            ps.setLong(7, createdAt);
+            ps.executeUpdate();
+            try (ResultSet keys = ps.getGeneratedKeys()) {
+                if (keys.next()) {
+                    return keys.getLong(1);
+                }
+            }
+        }
+        return 0L;
+    }
+
+    // -------------------------------------------------------------------------
     // Row Mapper
     // -------------------------------------------------------------------------
 

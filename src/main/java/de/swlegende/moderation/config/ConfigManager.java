@@ -233,6 +233,10 @@ public class ConfigManager {
         return getString("discord.channels.appeal-notify-channel-id", "").trim();
     }
 
+    public String getDiscordChatlogChannelId() {
+        return getString("discord.channels.chatlog-channel-id", "").trim();
+    }
+
     public List<String> getDiscordAppealPingRoleIds() {
         return getStringList("discord.appeal-ping-role-ids", List.of());
     }

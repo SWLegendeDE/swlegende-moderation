@@ -128,6 +128,21 @@ public class ModerationListener {
         Player player = event.getPlayer();
         Optional<Punishment> activeMute = moderationService.getCachedActiveMute(player.getUniqueId());
         if (activeMute.isEmpty()) {
+            String message = event.getMessage();
+            if (message != null && !message.isBlank()) {
+                String serverName = player.getCurrentServer()
+                        .map(conn -> conn.getServerInfo().getName())
+                        .orElse("Lobby");
+                long now = System.currentTimeMillis();
+                String trimmed = message.length() > 512 ? message.substring(0, 512) : message;
+                executor.execute(() -> {
+                    try {
+                        repository.insertChatMessage(player.getUniqueId(), player.getUsername(), serverName, trimmed, now);
+                    } catch (SQLException ex) {
+                        logger.warn("Fehler beim Speichern der Chat-Nachricht von {}: {}", player.getUsername(), ex.getMessage());
+                    }
+                });
+            }
             return;
         }
 
