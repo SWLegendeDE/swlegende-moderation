@@ -5,7 +5,6 @@ import de.swlegende.moderation.database.PunishmentRepository.WebAction;
 import de.swlegende.moderation.discord.DiscordBotService;
 import de.swlegende.moderation.model.Punishment;
 import de.swlegende.moderation.model.PunishmentType;
-import de.swlegende.moderation.util.DurationUtil;
 import com.velocitypowered.api.proxy.ProxyServer;
 import org.slf4j.Logger;
 
@@ -108,12 +107,6 @@ public class WebActionPoller {
             case "SHORTEN" -> {
                 if (p.type() == PunishmentType.MUTE) {
                     moderationService.loadActiveMuteAsync(p.targetUuid());
-                    server.getPlayer(p.targetUuid()).ifPresent(player ->
-                            player.sendMessage(messages.prefixed(
-                                    "<yellow>Dein Mute wurde über das Entbannungsportal auf <white>"
-                                            + DurationUtil.formatDuration(p.durationMillis()) + " <yellow>verkürzt."
-                            ))
-                    );
                     notifyService.notifyShortenMute(p, actor);
                 } else {
                     notifyService.notifyShortenBan(p, actor);
