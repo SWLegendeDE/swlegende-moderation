@@ -109,6 +109,54 @@ function isPunishmentActive(p, now) {
   return Number(p.expires_at) > now;
 }
 
+const avatarCache = new Map();
+
+async function resolveMcAvatarUrl(mcUsername, knownUuid = null) {
+  if (knownUuid) {
+    return `https://mc-heads.net/avatar/${String(knownUuid).replace(/-/g, '')}/64`;
+  }
+  const key = String(mcUsername || '').trim().toLowerCase();
+  if (!key) return 'https://minotar.net/helm/MHF_Steve/64.png';
+
+  const cached = avatarCache.get(key);
+  if (cached && cached.expiresAt > Date.now()) {
+    return cached.url;
+  }
+
+  // 1. In moderation_players DB nachschlagen
+  try {
+    const [rows] = await pool.query(
+      'SELECT uuid FROM moderation_players WHERE LOWER(username) = ? ORDER BY last_seen DESC LIMIT 1',
+      [key]
+    );
+    if (rows.length > 0 && rows[0].uuid) {
+      const url = `https://mc-heads.net/avatar/${String(rows[0].uuid).replace(/-/g, '')}/64`;
+      avatarCache.set(key, { url, expiresAt: Date.now() + 6 * 60 * 60 * 1000 });
+      return url;
+    }
+  } catch (_) {}
+
+  // 2. Mojang API nachschlagen
+  try {
+    const resp = await fetch(`https://api.mojang.com/users/profiles/minecraft/${encodeURIComponent(mcUsername)}`, {
+      signal: AbortSignal.timeout(4000)
+    });
+    if (resp.ok) {
+      const json = await resp.json();
+      if (json && json.id) {
+        const url = `https://mc-heads.net/avatar/${String(json.id).replace(/-/g, '')}/64`;
+        avatarCache.set(key, { url, expiresAt: Date.now() + 6 * 60 * 60 * 1000 });
+        return url;
+      }
+    }
+  } catch (_) {}
+
+  // 3. Fallback: Minotar (unterstützt Namen zuverlässig)
+  const fallback = `https://minotar.net/helm/${encodeURIComponent(mcUsername)}/64.png`;
+  avatarCache.set(key, { url: fallback, expiresAt: Date.now() + 15 * 60 * 1000 });
+  return fallback;
+}
+
 function formatPunishmentDto(p, now) {
   if (!p) return null;
   const active = isPunishmentActive(p, now);
@@ -586,7 +634,7 @@ app.post('/ea/api/staff/login', async (req, res, next) => {
         username: user.username,
         role: user.role,
         mcUsername: user.mc_username,
-        avatarUrl: `https://mc-heads.net/avatar/${encodeURIComponent(user.mc_username)}/64`
+        avatarUrl: await resolveMcAvatarUrl(user.mc_username)
       }
     });
   } catch (err) {
@@ -622,7 +670,7 @@ app.get('/ea/api/staff/me', async (req, res, next) => {
         username: u.username,
         role: u.role,
         mcUsername: u.mc_username,
-        avatarUrl: `https://mc-heads.net/avatar/${encodeURIComponent(u.mc_username)}/64`
+        avatarUrl: await resolveMcAvatarUrl(u.mc_username)
       }
     });
   } catch (err) {
@@ -909,16 +957,15 @@ app.get('/ea/api/staff/accounts', requireStaff, requireAdmin, async (req, res, n
     const [rows] = await pool.query(
       'SELECT id, username, role, mc_username, created_at FROM moderation_staff_users ORDER BY role ASC, username ASC'
     );
-    res.json({
-      accounts: rows.map(u => ({
-        id: Number(u.id),
-        username: u.username,
-        role: u.role,
-        mcUsername: u.mc_username,
-        avatarUrl: `https://mc-heads.net/avatar/${encodeURIComponent(u.mc_username)}/48`,
-        createdAt: Number(u.created_at)
-      }))
-    });
+    const accounts = await Promise.all(rows.map(async u => ({
+      id: Number(u.id),
+      username: u.username,
+      role: u.role,
+      mcUsername: u.mc_username,
+      avatarUrl: await resolveMcAvatarUrl(u.mc_username),
+      createdAt: Number(u.created_at)
+    })));
+    res.json({ accounts });
   } catch (err) {
     next(err);
   }
