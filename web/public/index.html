@@ -6,7 +6,7 @@
   <title>SWLegende.de — Entbannungsantrag</title>
   <meta name="description" content="Offizielles SWLegende.de Entbannungsportal: Verknüpfe deinen Minecraft-Account, prüfe aktive Strafen und reiche einen Entbannungsantrag ein." />
   <link rel="icon" type="image/png" href="/ea/assets/SWLegendeDE.png" />
-  <link rel="stylesheet" href="/ea/styles.css" />
+  <link rel="stylesheet" href="/ea/styles.css?v=2" />
 </head>
 <body>
   <main class="portal-shell">
@@ -110,13 +110,19 @@
             <div class="category-grid" id="appealCategoryGrid">
               <label class="category-option selected" data-category="APOLOGY">
                 <input type="radio" name="appealCategory" value="APOLOGY" checked />
-                <span class="category-option-title">Ich möchte mich entschuldigen</span>
-                <span class="category-option-desc">Ich gebe mein Fehlverhalten zu und möchte mich aufrichtig dafür entschuldigen.</span>
+                <span class="category-radio" aria-hidden="true"></span>
+                <span class="category-option-body">
+                  <span class="category-option-title">Ich möchte mich entschuldigen</span>
+                  <span class="category-option-desc">Ich gebe mein Fehlverhalten zu und möchte mich aufrichtig dafür entschuldigen.</span>
+                </span>
               </label>
               <label class="category-option" data-category="MISTAKE">
                 <input type="radio" name="appealCategory" value="MISTAKE" />
-                <span class="category-option-title">Es gab einen Fehler</span>
-                <span class="category-option-desc">Ich wurde zu Unrecht bestraft oder es liegt ein Missverständnis vor.</span>
+                <span class="category-radio" aria-hidden="true"></span>
+                <span class="category-option-body">
+                  <span class="category-option-title">Es gab einen Fehler</span>
+                  <span class="category-option-desc">Ich wurde zu Unrecht bestraft oder es liegt ein Missverständnis vor.</span>
+                </span>
               </label>
             </div>
           </div>
@@ -164,6 +170,6 @@
     </footer>
   </main>
 
-  <script src="/ea/player.js"></script>
+  <script src="/ea/player.js?v=2"></script>
 </body>
 </html>
