@@ -254,6 +254,7 @@ async function initDatabase() {
       decision_type VARCHAR(24) NULL,
       decision_note VARCHAR(500) NULL,
       decision_duration VARCHAR(64) NULL,
+      discord_message_id VARCHAR(32) NULL,
       created_at BIGINT NOT NULL,
       updated_at BIGINT NOT NULL,
       INDEX idx_appeals_player (player_uuid),
@@ -263,6 +264,7 @@ async function initDatabase() {
   `);
 
   await pool.query("ALTER TABLE moderation_appeals ADD COLUMN IF NOT EXISTS appeal_category VARCHAR(32) NOT NULL DEFAULT 'APOLOGY'").catch(() => {});
+  await pool.query("ALTER TABLE moderation_appeals ADD COLUMN IF NOT EXISTS discord_message_id VARCHAR(32) NULL").catch(() => {});
 
   await pool.query(`
     CREATE TABLE IF NOT EXISTS moderation_appeal_messages (
@@ -768,6 +770,15 @@ app.post('/ea/api/staff/appeals/:id/claim', requireStaff, async (req, res, next)
     if (result.affectedRows === 0) {
       return res.status(409).json({ error: 'Dieser Antrag wurde bereits von einem anderen Teammitglied geclaimt.' });
     }
+    const [aRows] = await pool.query('SELECT punishment_id, appeal_category FROM moderation_appeals WHERE id = ? LIMIT 1', [appealId]);
+    if (aRows.length > 0) {
+      const catLabel = aRows[0].appeal_category === 'MISTAKE' ? 'Es gab einen Fehler' : 'Entschuldigung';
+      await pool.query(
+        `INSERT INTO moderation_web_actions (action_type, punishment_id, actor_name, note, processed, created_at)
+         VALUES ('APPEAL_STATUS', ?, ?, ?, 0, ?)`,
+        [aRows[0].punishment_id, req.staff.mc_username, `${appealId}|IN_PROGRESS|${catLabel}`, now]
+      );
+    }
     res.json({ ok: true });
   } catch (err) {
     next(err);
@@ -786,9 +797,16 @@ app.post('/ea/api/staff/appeals/:id/unclaim', requireStaff, async (req, res, nex
     if (Number(appeal.claimed_by_id) !== Number(req.staff.id) && req.staff.role !== 'ADMIN') {
       return res.status(403).json({ error: 'Du kannst nur deine eigenen geclaimten Anträge freigeben.' });
     }
+    const now = Date.now();
     await pool.query(
       "UPDATE moderation_appeals SET status = 'OPEN', claimed_by_id = NULL, claimed_by_name = NULL, updated_at = ? WHERE id = ?",
-      [Date.now(), appealId]
+      [now, appealId]
+    );
+    const catLabel = appeal.appeal_category === 'MISTAKE' ? 'Es gab einen Fehler' : 'Entschuldigung';
+    await pool.query(
+      `INSERT INTO moderation_web_actions (action_type, punishment_id, actor_name, note, processed, created_at)
+       VALUES ('APPEAL_STATUS', ?, ?, ?, 0, ?)`,
+      [appeal.punishment_id, req.staff.mc_username, `${appealId}|OPEN|${catLabel}`, now]
     );
     res.json({ ok: true });
   } catch (err) {
@@ -1012,6 +1030,13 @@ app.post('/ea/api/staff/appeals/:id/decision', requireStaff, async (req, res, ne
       `INSERT INTO moderation_appeal_messages (appeal_id, sender_type, sender_name, content, decision_type, created_at)
        VALUES (?, 'DECISION', ?, ?, ?, ?)`,
       [appealId, actor, decisionBannerContent, decision, now]
+    );
+
+    const catLabel = appeal.appeal_category === 'MISTAKE' ? 'Es gab einen Fehler' : 'Entschuldigung';
+    await pool.query(
+      `INSERT INTO moderation_web_actions (action_type, punishment_id, actor_name, note, processed, created_at)
+       VALUES ('APPEAL_STATUS', ?, ?, ?, 0, ?)`,
+      [punishment.id, actor, `${appealId}|${newStatus}|${catLabel}`, now]
     );
 
     res.json({ ok: true, status: newStatus });

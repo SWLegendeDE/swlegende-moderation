@@ -396,6 +396,29 @@ public class PunishmentRepository {
         }
     }
 
+    public void updateAppealDiscordMessageId(long appealId, String messageId) throws SQLException {
+        try (Connection conn = db.getConnection(); PreparedStatement ps = conn.prepareStatement("UPDATE moderation_appeals SET discord_message_id = ? WHERE id = ?")) {
+            ps.setString(1, messageId);
+            ps.setLong(2, appealId);
+            ps.executeUpdate();
+        }
+    }
+
+    public Optional<String> findAppealDiscordMessageId(long appealId) throws SQLException {
+        try (Connection conn = db.getConnection(); PreparedStatement ps = conn.prepareStatement("SELECT discord_message_id FROM moderation_appeals WHERE id = ? LIMIT 1")) {
+            ps.setLong(1, appealId);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (rs.next()) {
+                    String msgId = rs.getString("discord_message_id");
+                    if (msgId != null && !msgId.isBlank()) {
+                        return Optional.of(msgId);
+                    }
+                }
+            }
+        }
+        return Optional.empty();
+    }
+
     // -------------------------------------------------------------------------
     // Chatlogs (24h Chat-Verlauf & Snapshots)
     // -------------------------------------------------------------------------

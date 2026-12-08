@@ -364,6 +364,61 @@ public class DiscordBotService {
             }
         }
 
+        MessageEmbed embed = buildAppealEmbed(punishment, appealId, categoryLabel, "OPEN", null);
+        java.util.function.Consumer<net.dv8tion.jda.api.entities.Message> saveMessageId = msg -> executor.execute(() -> {
+            try {
+                repository.updateAppealDiscordMessageId(appealId, msg.getId());
+            } catch (SQLException ex) {
+                logger.warn("Konnte Discord-Nachrichten-ID für Antrag #{} nicht speichern: {}", appealId, ex.getMessage());
+            }
+        });
+
+        if (!pingLine.isEmpty()) {
+            channel.sendMessage(pingLine.toString()).setEmbeds(embed).queue(
+                    saveMessageId,
+                    err -> logger.warn("Konnte Entbannungsantrag-Benachrichtigung nicht in Kanal {} senden: {}", channelId, err.getMessage())
+            );
+        } else {
+            channel.sendMessageEmbeds(embed).queue(
+                    saveMessageId,
+                    err -> logger.warn("Konnte Entbannungsantrag-Benachrichtigung nicht in Kanal {} senden: {}", channelId, err.getMessage())
+            );
+        }
+    }
+
+    public void updateAppealStatus(Punishment punishment, long appealId, String status, String staffName, String categoryLabel) {
+        JDA current = this.jda;
+        if (current == null || punishment == null) {
+            return;
+        }
+        String channelId = config.getDiscordAppealNotifyChannelId();
+        TextChannel channel = resolveTextChannel(current, channelId, "Entbannungsantrag-Kanal");
+        if (channel == null) {
+            return;
+        }
+
+        try {
+            java.util.Optional<String> msgIdOpt = repository.findAppealDiscordMessageId(appealId);
+            if (msgIdOpt.isEmpty()) {
+                return;
+            }
+            MessageEmbed updated = buildAppealEmbed(punishment, appealId, categoryLabel, status, staffName);
+            channel.editMessageEmbedsById(msgIdOpt.get(), updated).queue(
+                    null,
+                    err -> logger.warn("Konnte Entbannungsantrag-Embed für Antrag #{} nicht aktualisieren: {}", appealId, err.getMessage())
+            );
+        } catch (SQLException ex) {
+            logger.warn("Konnte Discord-Nachrichten-ID für Antrag #{} nicht laden: {}", appealId, ex.getMessage());
+        }
+    }
+
+    private MessageEmbed buildAppealEmbed(
+            Punishment punishment,
+            long appealId,
+            String categoryLabel,
+            String status,
+            String staffName
+    ) {
         String brandName = config.getDiscordBrandName();
         String footerText = config.getDiscordFooterText();
         String iconUrl = nullableUrl(config.getDiscordBrandIconUrl());
@@ -377,11 +432,39 @@ public class DiscordBotService {
                 ? "Permanent"
                 : DurationUtil.formatTimestamp(punishment.expiresAt(), config.getZoneId());
 
+        String normalizedStatus = status == null ? "OPEN" : status.toUpperCase();
+        Color embedColor;
+        String statusText;
+        String staffSuffix = (staffName != null && !staffName.isBlank()) ? " (von " + staffName + ")" : "";
+        switch (normalizedStatus) {
+            case "IN_PROGRESS" -> {
+                embedColor = new Color(0xF59E0B);
+                statusText = "\uD83D\uDFE1 Bereits geclaimt" + staffSuffix;
+            }
+            case "ACCEPTED" -> {
+                embedColor = new Color(0x22C55E);
+                statusText = "\u2705 Angenommen" + staffSuffix;
+            }
+            case "SHORTENED" -> {
+                embedColor = new Color(0xF59E0B);
+                statusText = "\u23F1 Verkürzt" + staffSuffix;
+            }
+            case "DENIED" -> {
+                embedColor = new Color(0xEF4444);
+                statusText = "\u274C Abgelehnt" + staffSuffix;
+            }
+            default -> {
+                embedColor = new Color(0x00D084);
+                statusText = "\uD83D\uDFE2 Offen";
+            }
+        }
+
         EmbedBuilder eb = new EmbedBuilder()
-                .setColor(new Color(0x00D084))
+                .setColor(embedColor)
                 .setAuthor(brandName, null, iconUrl)
                 .setTitle("Neuer Entbannungsantrag (#" + appealId + ")")
                 .setDescription("Ein Spieler hat einen neuen Entbannungsantrag im Portal eingereicht.")
+                .addField("Status", statusText, false)
                 .addField("Spieler", punishment.targetName(), true)
                 .addField("Typ", isBan ? "Bann" : "Chatbann", true)
                 .addField("Art des Antrags", categoryLabel, true)
@@ -395,18 +478,7 @@ public class DiscordBotService {
         if (avatarUrl != null) {
             eb.setThumbnail(avatarUrl);
         }
-
-        if (!pingLine.isEmpty()) {
-            channel.sendMessage(pingLine.toString()).setEmbeds(eb.build()).queue(
-                    null,
-                    err -> logger.warn("Konnte Entbannungsantrag-Benachrichtigung nicht in Kanal {} senden: {}", channelId, err.getMessage())
-            );
-        } else {
-            channel.sendMessageEmbeds(eb.build()).queue(
-                    null,
-                    err -> logger.warn("Konnte Entbannungsantrag-Benachrichtigung nicht in Kanal {} senden: {}", channelId, err.getMessage())
-            );
-        }
+        return eb.build();
     }
 
     public void logChatlog(

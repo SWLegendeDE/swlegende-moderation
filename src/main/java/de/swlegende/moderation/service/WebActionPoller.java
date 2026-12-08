@@ -128,6 +128,27 @@ public class WebActionPoller {
                 }
                 discordBot.logNewAppeal(p, appealId, categoryLabel);
             }
+            case "APPEAL_STATUS" -> {
+                long appealId = 0L;
+                String status = "OPEN";
+                String categoryLabel = "Entbannungsantrag";
+                if (action.note() != null && !action.note().isBlank()) {
+                    String[] parts = action.note().split("\\|", 3);
+                    try {
+                        appealId = Long.parseLong(parts[0].trim());
+                    } catch (NumberFormatException ignored) {
+                    }
+                    if (parts.length > 1 && !parts[1].isBlank()) {
+                        status = parts[1].trim();
+                    }
+                    if (parts.length > 2 && !parts[2].isBlank()) {
+                        categoryLabel = parts[2].trim();
+                    }
+                }
+                if (appealId > 0L) {
+                    discordBot.updateAppealStatus(p, appealId, status, action.actorName(), categoryLabel);
+                }
+            }
             default -> {
             }
         }
