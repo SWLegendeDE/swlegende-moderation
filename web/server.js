@@ -397,9 +397,12 @@ app.use('/ea', express.static(publicDir, { index: false }));
 
 // Redirects & Pages
 app.get('/go/ea', (req, res) => res.redirect(302, '/ea'));
-app.get('/ea', (req, res) => res.sendFile(path.join(publicDir, 'index.html')));
-app.get('/ea/', (req, res) => res.sendFile(path.join(publicDir, 'index.html')));
+app.get(['/ea', '/ea/'], (req, res) => {
+  res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+  res.sendFile(path.join(publicDir, 'index.html'));
+});
 app.get(['/ea/staff', '/ea/staff/', '/ea/admin', '/ea/team'], (req, res) => {
+  res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
   res.sendFile(path.join(publicDir, 'staff.html'));
 });
 

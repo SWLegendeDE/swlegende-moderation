@@ -334,7 +334,8 @@ public class ModerationService {
                     player.sendMessage(messages.buildMuteMessage(saved, now));
                 });
                 try {
-                    captureChatlogSnapshot(saved.id(), target.uuid(), target.username(), actorName);
+                    ChatlogSnapshotResult snap = captureChatlogSnapshot(saved.id(), target.uuid(), target.username(), actorName);
+                    discordBot.logChatlog(snap.snapshotId(), target.uuid(), target.username(), actorName + " (Auto-Mute #" + saved.id() + ")", snap.messages());
                 } catch (SQLException ex) {
                     logger.warn("Konnte automatischen 24h-Chatlog für Mute #{} nicht speichern: {}", saved.id(), ex.getMessage());
                 }
