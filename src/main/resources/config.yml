@@ -216,10 +216,20 @@ messages:
     - "<gray>Entbannungsantrag: <aqua><click:open_url:'https://{appeal_url}'>{appeal_url}</click>"
     - "<dark_gray><strikethrough>                                        </strikethrough>"
 
+  # Kick-Screen (wie Ban-Screen mit SWLegende.de Gradient & Grund)
+  kick-screen:
+    - "<dark_gray><strikethrough>                                        </strikethrough>"
+    - "<gradient:#00E676:#00BCD4><bold>SWLegende.de</bold></gradient>"
+    - ""
+    - "<red>Du wurdest vom Netzwerk gekickt."
+    - "<gray>Grund: <#FF5555>{reason}"
+    - "<dark_gray><strikethrough>                                        </strikethrough>"
+
   # Team-Benachrichtigungen (/notify on)
   notify:
     ban: "{prefix}<aqua>{actor} <gray>hat <red>{target} <gray>gebannt <dark_gray>[<white>{reason}<dark_gray>, <yellow>{duration}<dark_gray>, <gray>#{id}<dark_gray>]"
     mute: "{prefix}<aqua>{actor} <gray>hat <red>{target} <gray>gemutet <dark_gray>[<white>{reason}<dark_gray>, <yellow>{duration}<dark_gray>, <gray>#{id}<dark_gray>]"
+    kick: "{prefix}<aqua>{actor} <gray>hat <yellow>{target} <gray>gekickt <dark_gray>[<white>{reason}<dark_gray>]"
     unban: "{prefix}<aqua>{actor} <gray>hat <green>{target} <gray>entbannt <dark_gray>(<gray>#{id}<dark_gray>)"
     unmute: "{prefix}<aqua>{actor} <gray>hat <green>{target} <gray>entmutet <dark_gray>(<gray>#{id}<dark_gray>)"
     shorten-ban: "{prefix}<aqua>{actor} <gray>hat den Ban von <yellow>{target} <gray>verkürzt <dark_gray>[<white>{reason}<dark_gray>, <yellow>{duration}<dark_gray>, <gray>#{id}<dark_gray>]"

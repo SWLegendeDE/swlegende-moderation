@@ -279,6 +279,26 @@ public class DiscordBotService {
         postThreadUpdate(current, shortened.discordThreadId(), buildShortenedThreadEmbed(shortened, actorName), false);
     }
 
+    public void logKick(String targetName, String actorName, String reason) {
+        JDA current = this.jda;
+        if (current == null) {
+            return;
+        }
+        String logChannelId = config.getDiscordBanLogChannelId();
+        TextChannel logChannel = resolveTextChannel(current, logChannelId, "Ban-Log-Kanal");
+        if (logChannel != null) {
+            String line = String.format("%s kicked %s [%s]", actorName, targetName, reason);
+            MessageEmbed compact = new EmbedBuilder()
+                    .setColor(new Color(0xFF8800))
+                    .setDescription(line)
+                    .build();
+            logChannel.sendMessageEmbeds(compact).queue(
+                    null,
+                    err -> logger.warn("Konnte Kick-Log nicht in Kanal {} senden: {}", logChannelId, err.getMessage())
+            );
+        }
+    }
+
     // -------------------------------------------------------------------------
     // Embed Builders (Exaktes Layout nach Screenshots 4 & 5)
     // -------------------------------------------------------------------------

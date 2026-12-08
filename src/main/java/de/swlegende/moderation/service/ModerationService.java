@@ -172,6 +172,40 @@ public class ModerationService {
         executor.execute(() -> executePunish(actor, targetInput, PunishmentType.MUTE, reasonId, reason, durationMillis));
     }
 
+    public void kickPlayer(CommandSource actor, String targetInput, String reason) {
+        Optional<Player> targetOpt = server.getPlayer(targetInput);
+        if (targetOpt.isEmpty()) {
+            actor.sendMessage(messages.error("Der Spieler '" + targetInput + "' ist derzeit nicht online."));
+            return;
+        }
+
+        Player target = targetOpt.get();
+        String actorName = actor instanceof Player p ? p.getUsername() : CONSOLE_ACTOR_NAME;
+
+        if (actor instanceof Player p && p.getUniqueId().equals(target.getUniqueId())) {
+            actor.sendMessage(messages.error("Du kannst dich nicht selbst kicken."));
+            return;
+        }
+
+        if (Permissions.has(target, Permissions.KICK_BYPASS) && !Permissions.has(actor, Permissions.KICK_BYPASS_OVERRIDE)) {
+            actor.sendMessage(messages.error("Der Spieler " + target.getUsername() + " ist gegen Kicks geschützt."));
+            return;
+        }
+
+        String finalReason = (reason == null || reason.isBlank()) ? "Kein Grund angegeben" : reason.trim();
+        target.disconnect(messages.buildKickScreen(target.getUsername(), actorName, finalReason));
+
+        notifyService.notifyKick(target.getUsername(), actorName, finalReason);
+        discordBot.logKick(target.getUsername(), actorName, finalReason);
+
+        if (actor instanceof Player staffPlayer && (!Permissions.has(staffPlayer, Permissions.NOTIFY) || !notifyService.isNotifyEnabled(staffPlayer.getUniqueId()))) {
+            actor.sendMessage(messages.prefixed(
+                    "<yellow>" + MessageService.escapeMiniMessage(target.getUsername()) + " <gray>wurde gekickt <dark_gray>[<white>"
+                            + MessageService.escapeMiniMessage(finalReason) + "<dark_gray>]"
+            ));
+        }
+    }
+
     private void executePunish(
             CommandSource actor,
             String targetInput,

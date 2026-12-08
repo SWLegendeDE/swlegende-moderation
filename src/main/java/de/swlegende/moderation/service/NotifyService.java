@@ -96,6 +96,10 @@ public class NotifyService {
         broadcast(msg);
     }
 
+    public void notifyKick(String targetName, String actorName, String reason) {
+        broadcast(messages.buildKickNotifyMessage(targetName, actorName, reason));
+    }
+
     public void notifyUnban(Punishment punishment, String actorName) {
         Component msg = messages.buildNotifyMessage(
                 "unban",

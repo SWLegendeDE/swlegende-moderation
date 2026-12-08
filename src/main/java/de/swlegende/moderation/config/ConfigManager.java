@@ -300,6 +300,17 @@ public class ConfigManager {
         ));
     }
 
+    public List<String> getKickScreen() {
+        return getStringList("messages.kick-screen", List.of(
+                "<dark_gray><strikethrough>                                        </strikethrough>",
+                "<gradient:#00E676:#00BCD4><bold>SWLegende.de</bold></gradient>",
+                "",
+                "<red>Du wurdest vom Netzwerk gekickt.",
+                "<gray>Grund: <#FF5555>{reason}",
+                "<dark_gray><strikethrough>                                        </strikethrough>"
+        ));
+    }
+
     public String getNotifyMessage(String key, String fallback) {
         return getString("messages.notify." + key, fallback);
     }

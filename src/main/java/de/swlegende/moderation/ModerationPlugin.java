@@ -127,6 +127,10 @@ public class ModerationPlugin {
                 new UnmuteCommand(moderationService, messageService)
         );
         cm.register(
+                cm.metaBuilder("kick").plugin(this).build(),
+                new KickCommand(server, moderationService, messageService)
+        );
+        cm.register(
                 cm.metaBuilder("shorten").aliases("shortenban", "shortenmute", "verkuerzen").plugin(this).build(),
                 new ShortenCommand(moderationService, messageService)
         );

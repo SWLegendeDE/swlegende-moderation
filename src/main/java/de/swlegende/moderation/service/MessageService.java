@@ -120,6 +120,32 @@ public class MessageService {
     }
 
     /**
+     * Erzeugt den Kick-Screen im gleichen Design wie der Ban-Screen (SWLegende.de Gradient + Grund).
+     */
+    public Component buildKickScreen(String targetName, String actorName, String reason) {
+        return joinLines(config.getKickScreen(), Map.of(
+                "{prefix}", config.getPrefix(),
+                "{reason}", escapeMiniMessage(reason),
+                "{actor}", escapeMiniMessage(actorName),
+                "{target}", escapeMiniMessage(targetName),
+                "{appeal_url}", escapeMiniMessage(config.getAppealUrl())
+        ));
+    }
+
+    public Component buildKickNotifyMessage(String targetName, String actorName, String reason) {
+        String template = config.getNotifyMessage(
+                "kick",
+                "{prefix}<aqua>{actor} <gray>hat <yellow>{target} <gray>gekickt <dark_gray>[<white>{reason}<dark_gray>]"
+        );
+        String resolved = template
+                .replace("{prefix}", config.getPrefix())
+                .replace("{actor}", escapeMiniMessage(actorName))
+                .replace("{target}", escapeMiniMessage(targetName))
+                .replace("{reason}", escapeMiniMessage(reason));
+        return mm.deserialize(resolved);
+    }
+
+    /**
      * Erzeugt eine Team-Benachrichtigung für /notify on.
      */
     public Component buildNotifyMessage(String typeKey, String fallback, Punishment punishment, String actorName) {

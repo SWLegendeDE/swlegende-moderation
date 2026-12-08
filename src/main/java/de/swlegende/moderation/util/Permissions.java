@@ -28,9 +28,12 @@ public final class Permissions {
     public static final String MUTE_BYPASS = "moderation.mute.bypass";
     public static final String MUTE_BYPASS_OVERRIDE = "moderation.mute.bypass.override";
 
-    // Unban / Unmute Permissions
+    // Unban / Unmute / Kick Permissions
     public static final String UNBAN = "moderation.unban";
     public static final String UNMUTE = "moderation.unmute";
+    public static final String KICK = "moderation.kick";
+    public static final String KICK_BYPASS = "moderation.kick.bypass";
+    public static final String KICK_BYPASS_OVERRIDE = "moderation.kick.bypass.override";
 
     // Shorten Permissions
     public static final String SHORTEN_BAN = "moderation.shorten.ban";
@@ -145,6 +148,9 @@ public final class Permissions {
                 "moderation.mute.bypass.override - Darf Spieler mit mute.bypass muten",
                 "moderation.unban - Zugriff auf /unban",
                 "moderation.unmute - Zugriff auf /unmute",
+                "moderation.kick - Zugriff auf /kick <Spieler> [Grund]",
+                "moderation.kick.bypass - Schutz vor Kicks",
+                "moderation.kick.bypass.override - Darf Spieler mit kick.bypass kicken",
                 "moderation.shorten.ban - Bans verkürzen (/shorten ban, /shortenban)",
                 "moderation.shorten.mute - Mutes verkürzen (/shorten mute, /shortenmute)",
                 "moderation.shorten.* - Bans & Mutes verkürzen",
