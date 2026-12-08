@@ -546,6 +546,94 @@ public class PunishmentRepository {
     }
 
     // -------------------------------------------------------------------------
+    // Player Stats (Bananen / Coins & Playtime)
+    // -------------------------------------------------------------------------
+
+    public record PlayerStats(UUID uuid, String username, long bananas, long playtimeSeconds) {
+    }
+
+    public PlayerStats getOrCreatePlayerStats(UUID uuid, String username) throws SQLException {
+        long now = System.currentTimeMillis();
+        String insertSql = db.isSqlite()
+                ? "INSERT OR IGNORE INTO swlegende_player_stats (uuid, username, bananas, playtime_seconds, updated_at) VALUES (?, ?, 0, 0, ?)"
+                : "INSERT IGNORE INTO swlegende_player_stats (uuid, username, bananas, playtime_seconds, updated_at) VALUES (?, ?, 0, 0, ?)";
+        try (Connection conn = db.getConnection()) {
+            try (PreparedStatement ins = conn.prepareStatement(insertSql)) {
+                ins.setString(1, uuid.toString());
+                ins.setString(2, username);
+                ins.setLong(3, now);
+                ins.executeUpdate();
+            }
+            try (PreparedStatement sel = conn.prepareStatement(
+                    "SELECT username, bananas, playtime_seconds FROM swlegende_player_stats WHERE uuid = ? LIMIT 1")) {
+                sel.setString(1, uuid.toString());
+                try (ResultSet rs = sel.executeQuery()) {
+                    if (rs.next()) {
+                        return new PlayerStats(uuid, rs.getString("username"), rs.getLong("bananas"), rs.getLong("playtime_seconds"));
+                    }
+                }
+            }
+        }
+        return new PlayerStats(uuid, username, 0L, 0L);
+    }
+
+    public long setBananas(UUID uuid, String username, long amount) throws SQLException {
+        long clamped = Math.max(0L, amount);
+        long now = System.currentTimeMillis();
+        String sql = db.isSqlite()
+                ? """
+                  INSERT INTO swlegende_player_stats (uuid, username, bananas, playtime_seconds, updated_at)
+                  VALUES (?, ?, ?, 0, ?)
+                  ON CONFLICT(uuid) DO UPDATE SET username = excluded.username, bananas = excluded.bananas, updated_at = excluded.updated_at
+                  """
+                : """
+                  INSERT INTO swlegende_player_stats (uuid, username, bananas, playtime_seconds, updated_at)
+                  VALUES (?, ?, ?, 0, ?)
+                  ON DUPLICATE KEY UPDATE username = VALUES(username), bananas = VALUES(bananas), updated_at = VALUES(updated_at)
+                  """;
+        try (Connection conn = db.getConnection(); PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setString(1, uuid.toString());
+            ps.setString(2, username);
+            ps.setLong(3, clamped);
+            ps.setLong(4, now);
+            ps.executeUpdate();
+        }
+        return clamped;
+    }
+
+    public long addBananas(UUID uuid, String username, long delta) throws SQLException {
+        PlayerStats current = getOrCreatePlayerStats(uuid, username);
+        long updated = Math.max(0L, current.bananas() + delta);
+        return setBananas(uuid, username, updated);
+    }
+
+    public long addPlaytimeSeconds(UUID uuid, String username, long deltaSeconds) throws SQLException {
+        if (deltaSeconds <= 0L) {
+            return getOrCreatePlayerStats(uuid, username).playtimeSeconds();
+        }
+        long now = System.currentTimeMillis();
+        String sql = db.isSqlite()
+                ? """
+                  INSERT INTO swlegende_player_stats (uuid, username, bananas, playtime_seconds, updated_at)
+                  VALUES (?, ?, 0, ?, ?)
+                  ON CONFLICT(uuid) DO UPDATE SET username = excluded.username, playtime_seconds = playtime_seconds + excluded.playtime_seconds, updated_at = excluded.updated_at
+                  """
+                : """
+                  INSERT INTO swlegende_player_stats (uuid, username, bananas, playtime_seconds, updated_at)
+                  VALUES (?, ?, 0, ?, ?)
+                  ON DUPLICATE KEY UPDATE username = VALUES(username), playtime_seconds = playtime_seconds + VALUES(playtime_seconds), updated_at = VALUES(updated_at)
+                  """;
+        try (Connection conn = db.getConnection(); PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setString(1, uuid.toString());
+            ps.setString(2, username);
+            ps.setLong(3, deltaSeconds);
+            ps.setLong(4, now);
+            ps.executeUpdate();
+        }
+        return getOrCreatePlayerStats(uuid, username).playtimeSeconds();
+    }
+
+    // -------------------------------------------------------------------------
     // Row Mapper
     // -------------------------------------------------------------------------
 

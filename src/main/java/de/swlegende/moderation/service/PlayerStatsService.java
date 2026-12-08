@@ -1,0 +1,285 @@
+package de.swlegende.moderation.service;
+
+import com.velocitypowered.api.command.CommandSource;
+import com.velocitypowered.api.proxy.Player;
+import com.velocitypowered.api.proxy.ProxyServer;
+import de.swlegende.moderation.database.PunishmentRepository;
+import de.swlegende.moderation.database.PunishmentRepository.PlayerStats;
+import de.swlegende.moderation.model.PlayerProfile;
+import net.luckperms.api.LuckPerms;
+import net.luckperms.api.LuckPermsProvider;
+import net.luckperms.api.model.user.User;
+import org.slf4j.Logger;
+
+import java.nio.charset.StandardCharsets;
+import java.sql.SQLException;
+import java.text.NumberFormat;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Optional;
+import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.TimeUnit;
+
+/**
+ * Verwaltet Bananen (Coins), Playtime und Live-Scoreboard-Synchronisation an Backend-Server (Lobby).
+ */
+public class PlayerStatsService {
+
+    private static final String BANANA_GLYPH = "\uE101";
+    private static final String BRAND_PREFIX = "<gradient:#00E676:#00BCD4><bold>SWLegende.de</bold></gradient> <dark_gray>»</dark_gray> ";
+
+    private final ProxyServer server;
+    private final PunishmentRepository repository;
+    private final PlayerResolver playerResolver;
+    private final MessageService messages;
+    private final ExecutorService executor;
+    private final Logger logger;
+
+    private final Map<UUID, Long> lastFlushMillis = new ConcurrentHashMap<>();
+    private final Map<UUID, Long> cachedBananas = new ConcurrentHashMap<>();
+    private final Map<UUID, Long> cachedBasePlaytime = new ConcurrentHashMap<>();
+    private ScheduledExecutorService scheduler;
+
+    public PlayerStatsService(
+            ProxyServer server,
+            PunishmentRepository repository,
+            PlayerResolver playerResolver,
+            MessageService messages,
+            ExecutorService executor,
+            Logger logger
+    ) {
+        this.server = server;
+        this.repository = repository;
+        this.playerResolver = playerResolver;
+        this.messages = messages;
+        this.executor = executor;
+        this.logger = logger;
+    }
+
+    public void start() {
+        this.scheduler = Executors.newSingleThreadScheduledExecutor(r -> {
+            Thread t = new Thread(r, "SWLegende-Stats-Sync");
+            t.setDaemon(true);
+            return t;
+        });
+        // Alle 15 Sekunden Scoreboard-Stats (Rang, Bananen, Playtime) synchronisieren
+        this.scheduler.scheduleAtFixedRate(this::syncAllOnline, 10, 15, TimeUnit.SECONDS);
+        // Alle 60 Sekunden Playtime sauber in die Datenbank schreiben
+        this.scheduler.scheduleAtFixedRate(this::flushAllPlaytime, 60, 60, TimeUnit.SECONDS);
+    }
+
+    public void stop() {
+        flushAllPlaytime();
+        if (scheduler != null) {
+            scheduler.shutdownNow();
+            scheduler = null;
+        }
+    }
+
+    public void onPlayerJoin(Player player) {
+        UUID uuid = player.getUniqueId();
+        long now = System.currentTimeMillis();
+        lastFlushMillis.put(uuid, now);
+        executor.execute(() -> {
+            try {
+                PlayerStats stats = repository.getOrCreatePlayerStats(uuid, player.getUsername());
+                cachedBananas.put(uuid, stats.bananas());
+                cachedBasePlaytime.put(uuid, stats.playtimeSeconds());
+                pushStatsToBackend(player, stats.bananas(), stats.playtimeSeconds());
+            } catch (SQLException ex) {
+                logger.warn("Fehler beim Laden der Spieler-Stats für {}: {}", player.getUsername(), ex.getMessage());
+            }
+        });
+    }
+
+    public void onPlayerServerConnect(Player player) {
+        UUID uuid = player.getUniqueId();
+        lastFlushMillis.putIfAbsent(uuid, System.currentTimeMillis());
+        executor.execute(() -> {
+            try {
+                if (!cachedBananas.containsKey(uuid)) {
+                    PlayerStats stats = repository.getOrCreatePlayerStats(uuid, player.getUsername());
+                    cachedBananas.put(uuid, stats.bananas());
+                    cachedBasePlaytime.put(uuid, stats.playtimeSeconds());
+                }
+                pushStatsToBackend(player, cachedBananas.getOrDefault(uuid, 0L), getCurrentPlaytimeSeconds(uuid));
+            } catch (SQLException ex) {
+                logger.warn("Fehler beim Sync der Stats für {}: {}", player.getUsername(), ex.getMessage());
+            }
+        });
+    }
+
+    public void onPlayerDisconnect(Player player) {
+        UUID uuid = player.getUniqueId();
+        String name = player.getUsername();
+        Long last = lastFlushMillis.remove(uuid);
+        cachedBananas.remove(uuid);
+        cachedBasePlaytime.remove(uuid);
+        if (last != null) {
+            long deltaSec = Math.max(0L, (System.currentTimeMillis() - last) / 1000L);
+            if (deltaSec > 0L) {
+                executor.execute(() -> {
+                    try {
+                        repository.addPlaytimeSeconds(uuid, name, deltaSec);
+                    } catch (SQLException ex) {
+                        logger.warn("Fehler beim Speichern der Playtime für {}: {}", name, ex.getMessage());
+                    }
+                });
+            }
+        }
+    }
+
+    private void flushAllPlaytime() {
+        long now = System.currentTimeMillis();
+        for (Player player : server.getAllPlayers()) {
+            UUID uuid = player.getUniqueId();
+            Long last = lastFlushMillis.put(uuid, now);
+            if (last == null) {
+                continue;
+            }
+            long deltaSec = Math.max(0L, (now - last) / 1000L);
+            if (deltaSec > 0L) {
+                try {
+                    long total = repository.addPlaytimeSeconds(uuid, player.getUsername(), deltaSec);
+                    cachedBasePlaytime.put(uuid, total);
+                } catch (SQLException ex) {
+                    logger.warn("Fehler beim Playtime-Flush für {}: {}", player.getUsername(), ex.getMessage());
+                }
+            }
+        }
+    }
+
+    private void syncAllOnline() {
+        for (Player player : server.getAllPlayers()) {
+            UUID uuid = player.getUniqueId();
+            long bananas = cachedBananas.getOrDefault(uuid, 0L);
+            long playtime = getCurrentPlaytimeSeconds(uuid);
+            pushStatsToBackend(player, bananas, playtime);
+        }
+    }
+
+    private long getCurrentPlaytimeSeconds(UUID uuid) {
+        long base = cachedBasePlaytime.getOrDefault(uuid, 0L);
+        Long last = lastFlushMillis.get(uuid);
+        long extra = last != null ? Math.max(0L, (System.currentTimeMillis() - last) / 1000L) : 0L;
+        return base + extra;
+    }
+
+    private void pushStatsToBackend(Player player, long bananas, long playtimeSeconds) {
+        String rankGroup = resolvePrimaryRankGroup(player.getUniqueId());
+        String payload = "STATS:" + rankGroup + "|" + bananas + "|" + playtimeSeconds;
+        byte[] bytes = payload.getBytes(StandardCharsets.UTF_8);
+        player.getCurrentServer().ifPresent(conn -> conn.sendPluginMessage(ModerationService.MUTE_SYNC_CHANNEL, bytes));
+    }
+
+    private String resolvePrimaryRankGroup(UUID uuid) {
+        try {
+            LuckPerms lp = LuckPermsProvider.get();
+            User user = lp.getUserManager().getUser(uuid);
+            if (user != null && user.getPrimaryGroup() != null && !user.getPrimaryGroup().isBlank()) {
+                return user.getPrimaryGroup().toLowerCase(Locale.ROOT);
+            }
+        } catch (Throwable ignored) {
+        }
+        return "default";
+    }
+
+    // -------------------------------------------------------------------------
+    // /bananen Befehle (Balance, Set, Add, Remove)
+    // -------------------------------------------------------------------------
+
+    public void showBalanceAsync(CommandSource source, String targetInput) {
+        executor.execute(() -> {
+            try {
+                PlayerProfile target;
+                boolean self = false;
+                if (targetInput == null || targetInput.isBlank()) {
+                    if (!(source instanceof Player p)) {
+                        source.sendMessage(messages.error("Verwendung: /bananen <Spieler>"));
+                        return;
+                    }
+                    target = new PlayerProfile(p.getUniqueId(), p.getUsername());
+                    self = true;
+                } else {
+                    Optional<PlayerProfile> resolved = playerResolver.resolve(targetInput);
+                    if (resolved.isEmpty()) {
+                        source.sendMessage(messages.error("Spieler '" + targetInput + "' wurde nicht gefunden."));
+                        return;
+                    }
+                    target = resolved.get();
+                    self = (source instanceof Player p && p.getUniqueId().equals(target.uuid()));
+                }
+
+                PlayerStats stats = repository.getOrCreatePlayerStats(target.uuid(), target.username());
+                String formatted = formatNumber(stats.bananas());
+                if (self) {
+                    source.sendMessage(messages.parse(
+                            BRAND_PREFIX + "<gray>Du hast aktuell <yellow>" + formatted + " " + BANANA_GLYPH + " Bananen<gray>."
+                    ));
+                } else {
+                    source.sendMessage(messages.parse(
+                            BRAND_PREFIX + "<aqua>" + MessageService.escapeMiniMessage(target.username())
+                                    + " <gray>hat aktuell <yellow>" + formatted + " " + BANANA_GLYPH + " Bananen<gray>."
+                    ));
+                }
+            } catch (SQLException ex) {
+                logger.error("Fehler beim Abrufen der Bananen", ex);
+                source.sendMessage(messages.error("Datenbankfehler beim Abrufen der Bananen."));
+            }
+        });
+    }
+
+    public void modifyBananasAsync(CommandSource source, String mode, String targetInput, long amount) {
+        executor.execute(() -> {
+            Optional<PlayerProfile> resolved = playerResolver.resolve(targetInput);
+            if (resolved.isEmpty()) {
+                source.sendMessage(messages.error("Spieler '" + targetInput + "' wurde nicht gefunden."));
+                return;
+            }
+            PlayerProfile target = resolved.get();
+            try {
+                long updated;
+                String actionText;
+                switch (mode) {
+                    case "set" -> {
+                        updated = repository.setBananas(target.uuid(), target.username(), amount);
+                        actionText = "<gray>Die Bananen von <aqua>" + MessageService.escapeMiniMessage(target.username())
+                                + " <gray>wurden auf <yellow>" + formatNumber(updated) + " " + BANANA_GLYPH + " <gray>gesetzt.";
+                    }
+                    case "add" -> {
+                        updated = repository.addBananas(target.uuid(), target.username(), amount);
+                        actionText = "<aqua>" + MessageService.escapeMiniMessage(target.username())
+                                + " <gray>hat <green>+" + formatNumber(amount) + " " + BANANA_GLYPH
+                                + " <gray>erhalten <dark_gray>(<gray>Neu: <yellow>" + formatNumber(updated) + " " + BANANA_GLYPH + "<dark_gray>)<gray>.";
+                    }
+                    case "remove" -> {
+                        updated = repository.addBananas(target.uuid(), target.username(), -amount);
+                        actionText = "<aqua>" + MessageService.escapeMiniMessage(target.username())
+                                + " <gray>wurden <#FF6B6B>-" + formatNumber(amount) + " " + BANANA_GLYPH
+                                + " <gray>entfernt <dark_gray>(<gray>Neu: <yellow>" + formatNumber(updated) + " " + BANANA_GLYPH + "<dark_gray>)<gray>.";
+                    }
+                    default -> {
+                        return;
+                    }
+                }
+
+                cachedBananas.put(target.uuid(), updated);
+                server.getPlayer(target.uuid()).ifPresent(online ->
+                        pushStatsToBackend(online, updated, getCurrentPlaytimeSeconds(target.uuid()))
+                );
+                source.sendMessage(messages.parse(BRAND_PREFIX + actionText));
+            } catch (SQLException ex) {
+                logger.error("Fehler beim Aktualisieren der Bananen für {}", target.username(), ex);
+                source.sendMessage(messages.error("Datenbankfehler beim Aktualisieren der Bananen."));
+            }
+        });
+    }
+
+    private static String formatNumber(long n) {
+        return NumberFormat.getIntegerInstance(Locale.GERMANY).format(n);
+    }
+}

@@ -21,6 +21,7 @@ import de.swlegende.moderation.service.MessageService;
 import de.swlegende.moderation.service.ModerationService;
 import de.swlegende.moderation.service.NotifyService;
 import de.swlegende.moderation.service.PlayerResolver;
+import de.swlegende.moderation.service.PlayerStatsService;
 import de.swlegende.moderation.service.WebActionPoller;
 import org.slf4j.Logger;
 
@@ -56,6 +57,7 @@ public class ModerationPlugin {
     private PlayerResolver playerResolver;
     private DiscordBotService discordBotService;
     private ModerationService moderationService;
+    private PlayerStatsService playerStatsService;
     private LuckPermsRankLogListener rankLogListener;
     private WebActionPoller webActionPoller;
 
@@ -91,13 +93,16 @@ public class ModerationPlugin {
             this.moderationService = new ModerationService(
                     server, repository, playerResolver, messageService, notifyService, discordBotService, executor, logger
             );
+            this.playerStatsService = new PlayerStatsService(
+                    server, repository, playerResolver, messageService, executor, logger
+            );
 
             // Plugin-Messaging-Channel für Backend-Mute-Sync registrieren (MC 1.19.1+ Signed Chat)
             server.getChannelRegistrar().register(ModerationService.MUTE_SYNC_CHANNEL);
 
             // Event-Listener registrieren
             server.getEventManager().register(this, new ModerationListener(
-                    server, configManager, repository, moderationService, messageService, notifyService, executor, logger
+                    server, configManager, repository, moderationService, messageService, notifyService, playerStatsService, executor, logger
             ));
 
             // LuckPerms Rang-Log-Listener registrieren
@@ -109,6 +114,9 @@ public class ModerationPlugin {
                     server, repository, moderationService, messageService, notifyService, discordBotService, logger
             );
             this.webActionPoller.start();
+
+            // Bananen- & Playtime-Sync starten
+            this.playerStatsService.start();
 
             // Commands registrieren
             registerCommands();
@@ -155,6 +163,10 @@ public class ModerationPlugin {
                 new ChatlogCommand(server, moderationService, messageService)
         );
         cm.register(
+                cm.metaBuilder("bananen").aliases("bananas", "coins", "bal", "balance").plugin(this).build(),
+                new BananenCommand(server, playerStatsService, messageService)
+        );
+        cm.register(
                 cm.metaBuilder("verify").aliases("link", "ea").plugin(this).build(),
                 new VerifyCommand(configManager, repository, messageService, executor, logger)
         );
@@ -195,6 +207,9 @@ public class ModerationPlugin {
     @Subscribe
     public void onProxyShutdown(ProxyShutdownEvent event) {
         logger.info("Fahre SWLegende Moderation Plugin herunter...");
+        if (playerStatsService != null) {
+            playerStatsService.stop();
+        }
         if (webActionPoller != null) {
             webActionPoller.stop();
         }

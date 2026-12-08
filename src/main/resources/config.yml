@@ -282,7 +282,7 @@ resource-pack:
   enabled: true
   required: true
   url-template: "https://swlegende.de/ea/pack/{token}.zip"
-  sha1: "2483e6fbedec9fd73c75705eb2da6ebb5d90413a"
-  pack-uuid: "574c6567-656e-4465-8001-000000000001"
+  sha1: "5b7b35065966fe220bc55670a02b66bc63291199"
+  pack-uuid: "574c6567-656e-4465-8001-000000000002"
   prompt: "<gradient:#00E676:#00BCD4><bold>SWLegende.de</bold></gradient>\n<gray>Bitte akzeptiere das offizielle <yellow>Server-Texturepack<gray> (<#FF6B6B>Pflicht<gray>)."
 

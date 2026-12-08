@@ -49,6 +49,10 @@ public final class Permissions {
     public static final String HISTORY = "moderation.history";
     public static final String NOTIFY = "moderation.notify";
     public static final String CHATLOG = "moderation.chatlog";
+    public static final String BANANEN_SET = "swlegende.bananen.set";
+    public static final String BANANEN_ADD = "swlegende.bananen.add";
+    public static final String BANANEN_REMOVE = "swlegende.bananen.remove";
+    public static final String BANANEN_ALL = "swlegende.bananen.*";
     public static final String ADMIN = "moderation.admin";
     public static final String RELOAD = "moderation.reload";
 
@@ -65,7 +69,7 @@ public final class Permissions {
 
     /**
      * Prüft eine Permission unter voller Berücksichtigung von LuckPerms-Negationen (-permission)
-     * und Wildcards (moderation.*, moderation.ban.reason.* usw.).
+     * und Wildcards (moderation.*, swlegende.bananen.*, moderation.ban.reason.* usw.).
      */
     public static boolean has(CommandSource source, String permission) {
         Tristate value = source.getPermissionValue(permission);
@@ -75,7 +79,13 @@ public final class Permissions {
         if (value == Tristate.FALSE) {
             return false;
         }
-        return source.hasPermission(permission);
+        if (source.hasPermission(permission)) {
+            return true;
+        }
+        if (permission.startsWith("swlegende.bananen.")) {
+            return source.hasPermission(BANANEN_ALL) || source.hasPermission(ALL);
+        }
+        return false;
     }
 
     public static boolean canUseBanReason(CommandSource source, int reasonId) {
@@ -173,6 +183,10 @@ public final class Permissions {
                 "moderation.history - Strafverlauf in /check einsehen",
                 "moderation.notify - Team-Benachrichtigungen (/notify on|off)",
                 "moderation.chatlog - 24h-Chatlog erstellen & an Discord senden (/chatlog <Spieler>)",
+                "swlegende.bananen.set - Bananen setzen (/bananen set <Spieler> <Anzahl>)",
+                "swlegende.bananen.add - Bananen geben (/bananen add <Spieler> <Anzahl>)",
+                "swlegende.bananen.remove - Bananen entfernen (/bananen remove <Spieler> <Anzahl>)",
+                "swlegende.bananen.* - Vollzugriff auf Bananen-Verwaltung",
                 "moderation.admin - Zugriff auf /moderation status & permissions",
                 "moderation.reload - Konfiguration & Discord-Bot neu laden (/moderation reload)"
         );

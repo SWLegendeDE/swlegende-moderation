@@ -168,6 +168,15 @@ public class DatabaseManager {
                             used INTEGER NOT NULL DEFAULT 0
                         )
                         """);
+                stmt.executeUpdate("""
+                        CREATE TABLE IF NOT EXISTS swlegende_player_stats (
+                            uuid VARCHAR(36) PRIMARY KEY,
+                            username VARCHAR(32) NOT NULL,
+                            bananas BIGINT NOT NULL DEFAULT 0,
+                            playtime_seconds BIGINT NOT NULL DEFAULT 0,
+                            updated_at BIGINT NOT NULL
+                        )
+                        """);
             } else {
                 stmt.executeUpdate("""
                         CREATE TABLE IF NOT EXISTS moderation_punishments (
@@ -247,6 +256,15 @@ public class DatabaseManager {
                             player_ip VARCHAR(64) NOT NULL,
                             expires_at BIGINT NOT NULL,
                             used TINYINT(1) NOT NULL DEFAULT 0
+                        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
+                        """);
+                stmt.executeUpdate("""
+                        CREATE TABLE IF NOT EXISTS swlegende_player_stats (
+                            uuid VARCHAR(36) PRIMARY KEY,
+                            username VARCHAR(32) NOT NULL,
+                            bananas BIGINT NOT NULL DEFAULT 0,
+                            playtime_seconds BIGINT NOT NULL DEFAULT 0,
+                            updated_at BIGINT NOT NULL
                         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
                         """);
             }

@@ -21,6 +21,7 @@ import de.swlegende.moderation.model.Punishment;
 import de.swlegende.moderation.service.MessageService;
 import de.swlegende.moderation.service.ModerationService;
 import de.swlegende.moderation.service.NotifyService;
+import de.swlegende.moderation.service.PlayerStatsService;
 import de.swlegende.moderation.util.Permissions;
 import org.slf4j.Logger;
 
@@ -45,6 +46,7 @@ public class ModerationListener {
     private final ModerationService moderationService;
     private final MessageService messages;
     private final NotifyService notifyService;
+    private final PlayerStatsService playerStatsService;
     private final ExecutorService executor;
     private final Logger logger;
     private final Set<UUID> packOfferedPlayers = ConcurrentHashMap.newKeySet();
@@ -56,6 +58,7 @@ public class ModerationListener {
             ModerationService moderationService,
             MessageService messages,
             NotifyService notifyService,
+            PlayerStatsService playerStatsService,
             ExecutorService executor,
             Logger logger
     ) {
@@ -65,6 +68,7 @@ public class ModerationListener {
         this.moderationService = moderationService;
         this.messages = messages;
         this.notifyService = notifyService;
+        this.playerStatsService = playerStatsService;
         this.executor = executor;
         this.logger = logger;
     }
@@ -115,6 +119,7 @@ public class ModerationListener {
         });
 
         moderationService.loadActiveMuteAsync(player.getUniqueId());
+        playerStatsService.onPlayerJoin(player);
         if (Permissions.has(player, Permissions.NOTIFY)) {
             notifyService.loadSettingAsync(player.getUniqueId());
         }
@@ -128,6 +133,7 @@ public class ModerationListener {
         Player player = event.getPlayer();
         moderationService.clearBuildMode(player.getUniqueId());
         moderationService.syncCurrentMuteStateToBackend(player);
+        playerStatsService.onPlayerServerConnect(player);
 
         if (config.isResourcePackEnabled() && packOfferedPlayers.add(player.getUniqueId())) {
             String urlTemplate = config.getResourcePackUrlTemplate();
@@ -253,6 +259,7 @@ public class ModerationListener {
     public void onDisconnect(DisconnectEvent event) {
         UUID uuid = event.getPlayer().getUniqueId();
         packOfferedPlayers.remove(uuid);
+        playerStatsService.onPlayerDisconnect(event.getPlayer());
         moderationService.evictPlayer(uuid);
         notifyService.evict(uuid);
     }
