@@ -69,8 +69,15 @@ public class ModerationListener {
                 Optional<Punishment> activeBan = moderationService.checkActiveBan(player.getUniqueId());
                 if (activeBan.isPresent()) {
                     long now = System.currentTimeMillis();
+                    String verifyCode = null;
+                    try {
+                        verifyCode = repository.createOrRefreshVerifyCode(
+                                player.getUniqueId(), player.getUsername(), 15L * 60_000L
+                        );
+                    } catch (SQLException ignored) {
+                    }
                     event.setResult(ResultedEvent.ComponentResult.denied(
-                            messages.buildBanScreen(activeBan.get(), now)
+                            messages.buildBanScreen(activeBan.get(), now, verifyCode)
                     ));
                 }
             } catch (SQLException ex) {

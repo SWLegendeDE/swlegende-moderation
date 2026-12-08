@@ -80,6 +80,10 @@ public class MessageService {
      * grün-türkisem Gradient "swlegende.de", Dauer/Restzeit, Grund, Ban-ID und EA-Link.
      */
     public Component buildBanScreen(Punishment punishment, long nowMillis) {
+        return buildBanScreen(punishment, nowMillis, null);
+    }
+
+    public Component buildBanScreen(Punishment punishment, long nowMillis, String verifyCode) {
         List<String> lines = punishment.isPermanent()
                 ? config.getBanScreenPermanent()
                 : config.getBanScreenTemporary();
@@ -87,7 +91,14 @@ public class MessageService {
         String duration = DurationUtil.formatDuration(punishment.durationMillis());
         String remaining = DurationUtil.formatRemaining(punishment.expiresAt(), nowMillis);
 
-        return joinLines(lines, Map.of(
+        List<String> effectiveLines = lines;
+        if (verifyCode != null && !verifyCode.isBlank()) {
+            effectiveLines = new java.util.ArrayList<>(lines);
+            int insertIdx = Math.max(0, effectiveLines.size() - 1);
+            effectiveLines.add(insertIdx, "<gray>Verifizierungscode: <green><bold>" + escapeMiniMessage(verifyCode) + "</bold></green>");
+        }
+
+        return joinLines(effectiveLines, Map.of(
                 "{prefix}", config.getPrefix(),
                 "{id}", String.valueOf(punishment.id()),
                 "{reason}", escapeMiniMessage(punishment.reason()),

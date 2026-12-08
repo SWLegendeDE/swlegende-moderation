@@ -1,0 +1,198 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SWLegende.de — Team-Moderation Dashboard</title>
+  <meta name="description" content="SWLegende.de Moderations-Dashboard für Entbannungsanträge und Team-Verwaltung." />
+  <link rel="icon" type="image/png" href="/ea/assets/SWLegendeDE.png" />
+  <link rel="stylesheet" href="/ea/styles.css" />
+</head>
+<body>
+  <!-- Staff Login View -->
+  <div id="staffLoginView" class="staff-login-wrap hidden">
+    <div class="card staff-login-card">
+      <div class="brand-hero" style="margin:0 0 22px;">
+        <img src="/ea/assets/SWLegendeDE.png" alt="SWLegende.de Logo" style="width:74px;height:74px;" />
+        <h1 class="brand-title" style="font-size:1.35rem;">SWLegende Team-Panel</h1>
+        <p class="brand-sub">Moderation &amp; Entbannungsanträge</p>
+      </div>
+      <div id="staffLoginError" class="alert error hidden"></div>
+      <form id="staffLoginForm">
+        <div class="field">
+          <label for="staffUserInput">Benutzername</label>
+          <input id="staffUserInput" type="text" autocomplete="username" required />
+        </div>
+        <div class="field">
+          <label for="staffPassInput">Passwort</label>
+          <input id="staffPassInput" type="password" autocomplete="current-password" required />
+        </div>
+        <button type="submit" id="staffLoginBtn" class="btn btn-primary btn-block">Anmelden</button>
+      </form>
+      <div style="text-align:center;margin-top:16px;">
+        <a href="/ea" style="font-size:0.85rem;color:var(--text-muted);">← Zum Spieler-Entbannungsportal</a>
+      </div>
+    </div>
+  </div>
+
+  <!-- Staff Dashboard App -->
+  <div id="staffAppView" class="staff-layout hidden">
+    <aside class="staff-sidebar">
+      <div class="sidebar-brand">
+        <img src="/ea/assets/SWLegendeDE.png" alt="SWLegende Logo" />
+        <div>
+          <div class="sidebar-brand-text">SWLegende.de</div>
+          <div class="sidebar-brand-sub">Moderation Dashboard</div>
+        </div>
+      </div>
+
+      <button type="button" class="nav-btn active" data-tab="open">
+        <span>Offene Entbannungsanträge</span>
+        <span id="countOpen" class="nav-count">0</span>
+      </button>
+      <button type="button" class="nav-btn" data-tab="mine">
+        <span>Deine Entbannungsanträge</span>
+        <span id="countMine" class="nav-count">0</span>
+      </button>
+      <button type="button" class="nav-btn" data-tab="closed">
+        <span>Abgeschlossene Anträge</span>
+        <span id="countClosed" class="nav-count">0</span>
+      </button>
+      <button type="button" id="navAccountsBtn" class="nav-btn hidden" data-tab="accounts" style="margin-top:10px;">
+        <span>Team-Konten verwalten</span>
+      </button>
+    </aside>
+
+    <div class="staff-main">
+      <header class="staff-header">
+        <h1 id="staffPageTitle">Offene Entbannungsanträge</h1>
+        <div class="staff-profile">
+          <div class="user-pill">
+            <img id="staffAvatar" src="" alt="MC Kopf" />
+            <span id="staffMcName"></span>
+            <span id="staffRoleBadge" class="badge open" style="font-size:0.72rem;padding:2px 7px;"></span>
+          </div>
+          <button type="button" id="staffLogoutBtn" class="btn btn-secondary" style="padding:7px 12px;font-size:0.84rem;">Abmelden</button>
+        </div>
+      </header>
+
+      <main class="staff-content">
+        <!-- List View -->
+        <section id="staffListSection">
+          <div id="staffAppealsContainer" class="appeal-table-list"></div>
+        </section>
+
+        <!-- Appeal Detail & Chat View -->
+        <section id="staffDetailSection" class="hidden">
+          <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px;margin-bottom:16px;">
+            <button type="button" id="staffBackBtn" class="back-bar" style="margin:0;">‹ Zurück zur Liste</button>
+            <div id="staffClaimActions" style="display:flex;gap:8px;"></div>
+          </div>
+
+          <div class="card">
+            <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:14px;">
+              <div class="staff-appeal-player">
+                <img id="detailPlayerAvatar" src="" alt="Spieler Kopf" />
+                <div>
+                  <div id="detailPlayerName" style="font-size:1.1rem;font-weight:700;"></div>
+                  <div id="detailAppealSubtitle" style="font-size:0.85rem;color:var(--text-muted);"></div>
+                </div>
+              </div>
+              <div id="detailStatusBadge"></div>
+            </div>
+            <div id="staffPunishmentGrid" class="detail-grid" style="margin-top:12px;border-top:1px solid var(--border);"></div>
+
+            <!-- Decision Buttons (Visible when claimed by me) -->
+            <div id="staffDecisionPanel" class="hidden" style="margin-top:16px;padding-top:16px;border-top:1px solid var(--border);">
+              <div style="font-size:0.86rem;font-weight:700;color:var(--text-muted);">Entscheidung treffen (wird automatisch auf dem Minecraft-Server ausgeführt):</div>
+              <div class="decision-bar">
+                <button type="button" id="btnDecisionAccept" class="btn btn-success">✓ Annehmen (Aufheben)</button>
+                <button type="button" id="btnDecisionShorten" class="btn btn-warning">⏱ Strafe verkürzen</button>
+                <button type="button" id="btnDecisionDeny" class="btn btn-danger">✕ Ablehnen</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="card">
+            <h2 class="card-title">Konversation</h2>
+            <div id="staffChatFeed" class="chat-feed"></div>
+
+            <div id="staffReplyBox" class="hidden" style="margin-top:20px;padding-top:16px;border-top:1px solid var(--border);">
+              <div id="staffReplyError" class="alert error hidden"></div>
+              <form id="staffReplyForm">
+                <div class="field">
+                  <label for="staffReplyInput">Antwort senden (wird dem Spieler anonym als „SWLegende.de Moderator“ angezeigt)</label>
+                  <textarea id="staffReplyInput" placeholder="Antwort an den Spieler..." maxlength="4000" required></textarea>
+                </div>
+                <button type="submit" id="staffReplySubmitBtn" class="btn btn-primary">Nachricht senden</button>
+              </form>
+            </div>
+          </div>
+        </section>
+
+        <!-- Admin Accounts Management View -->
+        <section id="staffAccountsSection" class="hidden">
+          <div class="accounts-grid">
+            <div class="card">
+              <h2 class="card-title">Neues Team-Konto erstellen</h2>
+              <div id="accountFormMsg" class="alert hidden"></div>
+              <form id="createAccountForm">
+                <div class="field">
+                  <label for="accUsername">Login-Benutzername</label>
+                  <input id="accUsername" type="text" placeholder="z.B. maxmod" required />
+                </div>
+                <div class="field">
+                  <label for="accMcName">Minecraft-Name (für Kopf &amp; Anzeige)</label>
+                  <input id="accMcName" type="text" placeholder="z.B. cheatwrld" required />
+                </div>
+                <div class="field">
+                  <label for="accPassword">Passwort</label>
+                  <input id="accPassword" type="password" placeholder="Mind. 6 Zeichen" required />
+                </div>
+                <div class="field">
+                  <label for="accRole">Rolle</label>
+                  <select id="accRole">
+                    <option value="MODERATOR">Moderator</option>
+                    <option value="ADMIN">Administrator</option>
+                  </select>
+                </div>
+                <button type="submit" id="createAccountBtn" class="btn btn-primary btn-block">Konto anlegen</button>
+              </form>
+            </div>
+
+            <div class="card">
+              <h2 class="card-title">Bestehende Team-Konten</h2>
+              <div id="accountsList"></div>
+            </div>
+          </div>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <!-- Decision Modal -->
+  <div id="decisionModal" class="modal-backdrop hidden">
+    <div class="modal-card">
+      <h2 id="decisionModalTitle" class="card-title">Entscheidung bestätigen</h2>
+      <p id="decisionModalDesc" class="card-desc"></p>
+      <div id="decisionModalError" class="alert error hidden"></div>
+      <form id="decisionModalForm">
+        <div id="decisionDurationField" class="field hidden">
+          <label for="decisionDurationInput">Neue Strafdauer (z. B. 12h, 1d, 3d, 7d, 14d, 1M)</label>
+          <input id="decisionDurationInput" type="text" placeholder="z.B. 7d" />
+        </div>
+        <div class="field">
+          <label for="decisionNoteInput">Optionale Nachricht / Begründung für den Spieler</label>
+          <textarea id="decisionNoteInput" placeholder="Optionaler Hinweis..." style="min-height:80px;"></textarea>
+        </div>
+        <div style="display:flex;gap:10px;justify-content:flex-end;">
+          <button type="button" id="decisionModalCancel" class="btn btn-secondary">Abbrechen</button>
+          <button type="submit" id="decisionModalSubmit" class="btn btn-primary">Bestätigen</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <script src="/ea/staff.js"></script>
+</body>
+</html>

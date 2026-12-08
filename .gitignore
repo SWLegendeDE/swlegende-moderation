@@ -6,3 +6,6 @@ target/
 *.db
 *.sqlite
 .DS_Store
+web/node_modules/
+.env
+

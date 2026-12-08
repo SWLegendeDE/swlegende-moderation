@@ -1,0 +1,14 @@
+{
+  "name": "swlegende-appeals",
+  "version": "1.0.0",
+  "description": "SWLegende.de Entbannungsportal (/ea) und Team-Moderation-Dashboard (/ea/staff)",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "dependencies": {
+    "cookie-parser": "^1.4.7",
+    "express": "^4.21.2",
+    "mysql2": "^3.12.0"
+  }
+}

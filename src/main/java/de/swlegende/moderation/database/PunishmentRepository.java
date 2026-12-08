@@ -335,6 +335,68 @@ public class PunishmentRepository {
     }
 
     // -------------------------------------------------------------------------
+    // Web Account Verification Codes (/verify & Ban-Screen)
+    // -------------------------------------------------------------------------
+
+    public String createOrRefreshVerifyCode(UUID uuid, String username, long ttlMillis) throws SQLException {
+        long now = System.currentTimeMillis();
+        // Abgelaufene oder alte Codes dieses Spielers entfernen
+        try (Connection conn = db.getConnection()) {
+            try (PreparedStatement del = conn.prepareStatement("DELETE FROM moderation_verify_codes WHERE uuid = ? OR expires_at < ?")) {
+                del.setString(1, uuid.toString());
+                del.setLong(2, now);
+                del.executeUpdate();
+            }
+
+            java.security.SecureRandom rng = new java.security.SecureRandom();
+            String code = String.format("%06d", rng.nextInt(1_000_000));
+            try (PreparedStatement ins = conn.prepareStatement(
+                    "INSERT INTO moderation_verify_codes (code, uuid, username, expires_at) VALUES (?, ?, ?, ?)")) {
+                ins.setString(1, code);
+                ins.setString(2, uuid.toString());
+                ins.setString(3, username);
+                ins.setLong(4, now + ttlMillis);
+                ins.executeUpdate();
+            }
+            return code;
+        }
+    }
+
+    // -------------------------------------------------------------------------
+    // Web Appeal Actions Queue (Web-Dashboard -> Velocity Live-Sync)
+    // -------------------------------------------------------------------------
+
+    public record WebAction(long id, String actionType, long punishmentId, String actorName, Long newDurationMillis, String note) {
+    }
+
+    public List<WebAction> findPendingWebActions() throws SQLException {
+        String sql = "SELECT id, action_type, punishment_id, actor_name, new_duration_millis, note FROM moderation_web_actions WHERE processed = 0 ORDER BY id ASC LIMIT 25";
+        List<WebAction> list = new ArrayList<>();
+        try (Connection conn = db.getConnection(); PreparedStatement ps = conn.prepareStatement(sql); ResultSet rs = ps.executeQuery()) {
+            while (rs.next()) {
+                long dur = rs.getLong("new_duration_millis");
+                Long newDuration = rs.wasNull() ? null : dur;
+                list.add(new WebAction(
+                        rs.getLong("id"),
+                        rs.getString("action_type"),
+                        rs.getLong("punishment_id"),
+                        rs.getString("actor_name"),
+                        newDuration,
+                        rs.getString("note")
+                ));
+            }
+        }
+        return list;
+    }
+
+    public void markWebActionProcessed(long actionId) throws SQLException {
+        try (Connection conn = db.getConnection(); PreparedStatement ps = conn.prepareStatement("UPDATE moderation_web_actions SET processed = 1 WHERE id = ?")) {
+            ps.setLong(1, actionId);
+            ps.executeUpdate();
+        }
+    }
+
+    // -------------------------------------------------------------------------
     // Row Mapper
     // -------------------------------------------------------------------------
 

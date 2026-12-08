@@ -1,0 +1,153 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SWLegende.de — Entbannungsantrag</title>
+  <meta name="description" content="Offizielles SWLegende.de Entbannungsportal: Verknüpfe deinen Minecraft-Account, prüfe aktive Strafen und reiche einen Entbannungsantrag ein." />
+  <link rel="icon" type="image/png" href="/ea/assets/SWLegendeDE.png" />
+  <link rel="stylesheet" href="/ea/styles.css" />
+</head>
+<body>
+  <main class="portal-shell">
+    <div class="portal-topbar">
+      <a href="https://www.swlegende.de" class="btn btn-ghost">← Zur Startseite</a>
+      <div id="playerUserArea" class="hidden">
+        <div class="user-pill">
+          <img id="playerAvatar" src="" alt="Spieler Avatar" />
+          <span id="playerName"></span>
+          <button id="playerLogoutBtn" class="btn btn-ghost" style="padding:2px 6px;font-size:0.78rem;">Abmelden</button>
+        </div>
+      </div>
+    </div>
+
+    <header class="brand-hero">
+      <img src="/ea/assets/SWLegendeDE.png" alt="SWLegende.de Logo" />
+      <h1 class="brand-title">SWLegende.de</h1>
+      <p class="brand-sub">Entbannungsportal &amp; Strafübersicht</p>
+    </header>
+
+    <!-- View 1: Account Verknüpfung -->
+    <section id="verifyView" class="card hidden">
+      <h2 class="card-title">Minecraft-Account verknüpfen</h2>
+      <p class="card-desc">
+        Um deine aktiven Strafen einzusehen oder einen Entbannungsantrag zu stellen, verknüpfe bitte kurz deinen Minecraft-Account.
+      </p>
+
+      <div class="step-box">
+        <strong>So erhältst du deinen 6-stelligen Code:</strong><br />
+        • <strong>Wenn du gebannt bist:</strong> Versuche auf <code>swlegende.de</code> zu joinen — dein persönlicher Verifizierungscode steht direkt auf dem Ban-Screen.<br />
+        • <strong>Wenn du gemutet bist (oder online):</strong> Gib ingame <code>/verify</code> ein.
+      </div>
+
+      <div id="verifyError" class="alert error hidden"></div>
+
+      <form id="verifyForm">
+        <div class="field">
+          <label for="verifyCodeInput">6-stelliger Verifizierungscode</label>
+          <input id="verifyCodeInput" class="code-input" type="text" inputmode="numeric" maxlength="7" placeholder="000000" autocomplete="one-time-code" required />
+        </div>
+        <button type="submit" id="verifySubmitBtn" class="btn btn-primary btn-block">Account verknüpfen</button>
+      </form>
+    </section>
+
+    <!-- View 2: Übersicht "Deine Strafen" & "Entbannungsanträge" -->
+    <section id="overviewView" class="hidden">
+      <div class="card">
+        <h2 class="card-title">Deine Strafen</h2>
+        <p class="card-desc">
+          Auf dieser Seite kannst du gegen deine aktiven Strafen Einspruch einlegen. Klicke auf eine aktive Strafe, um die Details einzusehen und direkt einen Entbannungsantrag an unser SWLegende.de Moderationsteam zu senden.
+        </p>
+
+        <div class="status-stack">
+          <!-- Bann Status -->
+          <div id="banStatusCard" class="punishment-row clean">
+            <button type="button" id="banStatusToggle" class="punishment-row-header">
+              <span class="punishment-row-left">
+                <span id="banStatusIcon" class="status-icon success">✓</span>
+                <span id="banStatusLabel">Kein aktiver Bann</span>
+              </span>
+              <span id="banChevron" class="chevron hidden">▾</span>
+            </button>
+            <div id="banStatusBody" class="punishment-row-body"></div>
+          </div>
+
+          <!-- Chatbann (Mute) Status -->
+          <div id="muteStatusCard" class="punishment-row clean">
+            <button type="button" id="muteStatusToggle" class="punishment-row-header">
+              <span class="punishment-row-left">
+                <span id="muteStatusIcon" class="status-icon success">✓</span>
+                <span id="muteStatusLabel">Kein aktiver Chatbann</span>
+              </span>
+              <span id="muteChevron" class="chevron hidden">▾</span>
+            </button>
+            <div id="muteStatusBody" class="punishment-row-body"></div>
+          </div>
+        </div>
+      </div>
+
+      <h2 class="section-heading">Entbannungsanträge</h2>
+      <div id="playerAppealsList" class="status-stack"></div>
+    </section>
+
+    <!-- View 3: Neuen Entbannungsantrag schreiben -->
+    <section id="createAppealView" class="hidden">
+      <button type="button" id="backFromCreateBtn" class="back-bar">‹ Entbannungsantrag erstellen</button>
+      <div class="card">
+        <h2 class="card-title">Details zur Strafe</h2>
+        <div id="createAppealPunishmentDetails" class="detail-grid"></div>
+      </div>
+
+      <div class="card">
+        <h2 class="card-title">Dein Entbannungsantrag</h2>
+        <p class="card-desc">
+          Schildere ehrlich und sachlich, warum deine Strafe aufgehoben oder verkürzt werden sollte.
+        </p>
+        <div id="createAppealError" class="alert error hidden"></div>
+        <form id="createAppealForm">
+          <div class="field">
+            <label for="createAppealMessage">Nachricht an das SWLegende.de Team</label>
+            <textarea id="createAppealMessage" placeholder="Sehr geehrtes SWLegende.de-Team, ..." maxlength="4000" required></textarea>
+          </div>
+          <p class="immutable-hint">Hinweis: Abgesendete Nachrichten können nachträglich nicht bearbeitet oder gelöscht werden.</p>
+          <button type="submit" id="createAppealSubmitBtn" class="btn btn-primary btn-block" style="margin-top:12px;">Entbannungsantrag absenden</button>
+        </form>
+      </div>
+    </section>
+
+    <!-- View 4: Einzelner Entbannungsantrag & Live-Konversation -->
+    <section id="appealDetailView" class="hidden">
+      <button type="button" id="backFromDetailBtn" class="back-bar">‹ Entbannungsantrag</button>
+
+      <div class="card">
+        <h2 class="card-title">Details zur Strafe</h2>
+        <div id="detailPunishmentGrid" class="detail-grid"></div>
+      </div>
+
+      <div class="card">
+        <h2 class="card-title">Konversation</h2>
+        <div id="detailChatFeed" class="chat-feed"></div>
+
+        <div id="detailReplyBox" style="margin-top:20px;padding-top:16px;border-top:1px solid var(--border);">
+          <div id="detailReplyError" class="alert error hidden"></div>
+          <form id="detailReplyForm">
+            <div class="field">
+              <label for="detailReplyInput">Antwort schreiben</label>
+              <textarea id="detailReplyInput" placeholder="Deine Antwort an das Moderationsteam..." maxlength="4000" required></textarea>
+            </div>
+            <button type="submit" id="detailReplySubmitBtn" class="btn btn-primary btn-block">Nachricht senden</button>
+            <p class="immutable-hint">Gesendete Nachrichten können nicht bearbeitet oder gelöscht werden.</p>
+          </form>
+        </div>
+      </div>
+    </section>
+
+    <footer class="portal-footer">
+      <a href="https://www.swlegende.de">SWLegende.de</a>
+      <a href="/ea/staff">Team-Login</a>
+    </footer>
+  </main>
+
+  <script src="/ea/player.js"></script>
+</body>
+</html>

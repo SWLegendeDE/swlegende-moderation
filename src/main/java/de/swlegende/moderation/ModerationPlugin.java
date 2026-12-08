@@ -21,6 +21,7 @@ import de.swlegende.moderation.service.MessageService;
 import de.swlegende.moderation.service.ModerationService;
 import de.swlegende.moderation.service.NotifyService;
 import de.swlegende.moderation.service.PlayerResolver;
+import de.swlegende.moderation.service.WebActionPoller;
 import org.slf4j.Logger;
 
 import java.nio.file.Path;
@@ -56,6 +57,7 @@ public class ModerationPlugin {
     private DiscordBotService discordBotService;
     private ModerationService moderationService;
     private LuckPermsRankLogListener rankLogListener;
+    private WebActionPoller webActionPoller;
 
     @Inject
     public ModerationPlugin(ProxyServer server, Logger logger, @DataDirectory Path dataDirectory) {
@@ -102,6 +104,12 @@ public class ModerationPlugin {
             this.rankLogListener = new LuckPermsRankLogListener(server, configManager, discordBotService, logger);
             this.rankLogListener.register();
 
+            // Web-Dashboard Aktions-Sync starten
+            this.webActionPoller = new WebActionPoller(
+                    server, repository, moderationService, messageService, notifyService, discordBotService, logger
+            );
+            this.webActionPoller.start();
+
             // Commands registrieren
             registerCommands();
 
@@ -143,6 +151,10 @@ public class ModerationPlugin {
                 new BuildCommand(server, moderationService, messageService)
         );
         cm.register(
+                cm.metaBuilder("verify").aliases("link", "ea").plugin(this).build(),
+                new VerifyCommand(configManager, repository, messageService, executor, logger)
+        );
+        cm.register(
                 cm.metaBuilder("shorten").aliases("shortenban", "shortenmute", "verkuerzen").plugin(this).build(),
                 new ShortenCommand(moderationService, messageService)
         );
@@ -179,6 +191,9 @@ public class ModerationPlugin {
     @Subscribe
     public void onProxyShutdown(ProxyShutdownEvent event) {
         logger.info("Fahre SWLegende Moderation Plugin herunter...");
+        if (webActionPoller != null) {
+            webActionPoller.stop();
+        }
         if (rankLogListener != null) {
             rankLogListener.unregister();
         }

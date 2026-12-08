@@ -314,7 +314,16 @@ public class ModerationService {
             refreshActiveNameCaches();
 
             if (type == PunishmentType.BAN) {
-                onlineTarget.ifPresent(player -> player.disconnect(messages.buildBanScreen(saved, now)));
+                onlineTarget.ifPresent(player -> {
+                    String verifyCode = null;
+                    try {
+                        verifyCode = repository.createOrRefreshVerifyCode(
+                                player.getUniqueId(), player.getUsername(), 15L * 60_000L
+                        );
+                    } catch (SQLException ignored) {
+                    }
+                    player.disconnect(messages.buildBanScreen(saved, now, verifyCode));
+                });
                 notifyService.notifyBan(saved);
             } else {
                 onlineTarget.ifPresent(player -> {

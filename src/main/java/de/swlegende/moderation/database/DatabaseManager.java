@@ -116,6 +116,26 @@ public class DatabaseManager {
                             notify_enabled INTEGER NOT NULL DEFAULT 1
                         )
                         """);
+                stmt.executeUpdate("""
+                        CREATE TABLE IF NOT EXISTS moderation_verify_codes (
+                            code VARCHAR(16) PRIMARY KEY,
+                            uuid VARCHAR(36) NOT NULL,
+                            username VARCHAR(32) NOT NULL,
+                            expires_at BIGINT NOT NULL
+                        )
+                        """);
+                stmt.executeUpdate("""
+                        CREATE TABLE IF NOT EXISTS moderation_web_actions (
+                            id INTEGER PRIMARY KEY AUTOINCREMENT,
+                            action_type VARCHAR(24) NOT NULL,
+                            punishment_id BIGINT NOT NULL,
+                            actor_name VARCHAR(32) NOT NULL,
+                            new_duration_millis BIGINT,
+                            note VARCHAR(255),
+                            processed INTEGER NOT NULL DEFAULT 0,
+                            created_at BIGINT NOT NULL
+                        )
+                        """);
             } else {
                 stmt.executeUpdate("""
                         CREATE TABLE IF NOT EXISTS moderation_punishments (
@@ -143,6 +163,26 @@ public class DatabaseManager {
                         CREATE TABLE IF NOT EXISTS moderation_notify_settings (
                             uuid VARCHAR(36) PRIMARY KEY,
                             notify_enabled TINYINT(1) NOT NULL DEFAULT 1
+                        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
+                        """);
+                stmt.executeUpdate("""
+                        CREATE TABLE IF NOT EXISTS moderation_verify_codes (
+                            code VARCHAR(16) PRIMARY KEY,
+                            uuid VARCHAR(36) NOT NULL,
+                            username VARCHAR(32) NOT NULL,
+                            expires_at BIGINT NOT NULL
+                        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
+                        """);
+                stmt.executeUpdate("""
+                        CREATE TABLE IF NOT EXISTS moderation_web_actions (
+                            id BIGINT AUTO_INCREMENT PRIMARY KEY,
+                            action_type VARCHAR(24) NOT NULL,
+                            punishment_id BIGINT NOT NULL,
+                            actor_name VARCHAR(32) NOT NULL,
+                            new_duration_millis BIGINT,
+                            note VARCHAR(255),
+                            processed TINYINT(1) NOT NULL DEFAULT 0,
+                            created_at BIGINT NOT NULL
                         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
                         """);
             }

@@ -1,0 +1,971 @@
+'use strict';
+
+const express = require('express');
+const mysql = require('mysql2/promise');
+const cookieParser = require('cookie-parser');
+const crypto = require('crypto');
+const path = require('path');
+
+const PORT = parseInt(process.env.PORT || '3260', 10);
+const DB_HOST = process.env.DB_HOST || '127.0.0.1';
+const DB_PORT = parseInt(process.env.DB_PORT || '3306', 10);
+const DB_NAME = process.env.DB_NAME || 'swlegende_moderation';
+const DB_USER = process.env.DB_USER || 'swlegende_mod';
+const DB_PASS = process.env.DB_PASS || '';
+
+const INIT_ADMIN_USER = process.env.ADMIN_USERNAME || 'admin';
+const INIT_ADMIN_PASS = process.env.ADMIN_PASSWORD || '';
+const INIT_ADMIN_MC = process.env.ADMIN_MC_NAME || 'SWLegende';
+
+const PLAYER_COOKIE = 'sw_ea_player';
+const STAFF_COOKIE = 'sw_ea_staff';
+const SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+
+let pool;
+
+// ---------------------------------------------------------------------------
+// Helpers: Password Hashing, Duration Parsing & Formatting
+// ---------------------------------------------------------------------------
+
+function hashPassword(password) {
+  const salt = crypto.randomBytes(16).toString('hex');
+  const derived = crypto.scryptSync(password, salt, 64).toString('hex');
+  return `${salt}:${derived}`;
+}
+
+function verifyPassword(password, stored) {
+  if (!stored || !stored.includes(':')) return false;
+  const [salt, keyHex] = stored.split(':');
+  const keyBuf = Buffer.from(keyHex, 'hex');
+  const derivedBuf = crypto.scryptSync(password, salt, 64);
+  if (keyBuf.length !== derivedBuf.length) return false;
+  return crypto.timingSafeEqual(keyBuf, derivedBuf);
+}
+
+const SECOND_MS = 1000;
+const MINUTE_MS = 60 * SECOND_MS;
+const HOUR_MS = 60 * MINUTE_MS;
+const DAY_MS = 24 * HOUR_MS;
+const WEEK_MS = 7 * DAY_MS;
+const MONTH_MS = 30 * DAY_MS;
+const YEAR_MS = 365 * DAY_MS;
+
+function parseDurationMs(raw) {
+  if (!raw || typeof raw !== 'string') return null;
+  const input = raw.trim();
+  const regex = /(\d+)([yMwWdDhHmMsS])/g;
+  let total = 0;
+  let matched = 0;
+  let m;
+  while ((m = regex.exec(input)) !== null) {
+    if (m.index !== matched) return null;
+    matched = regex.lastIndex;
+    const val = parseInt(m[1], 10);
+    const unit = m[2];
+    if (unit === 'y' || unit === 'Y') total += val * YEAR_MS;
+    else if (unit === 'M') total += val * MONTH_MS;
+    else if (unit === 'w' || unit === 'W') total += val * WEEK_MS;
+    else if (unit === 'd' || unit === 'D') total += val * DAY_MS;
+    else if (unit === 'h' || unit === 'H') total += val * HOUR_MS;
+    else if (unit === 'm') total += val * MINUTE_MS;
+    else if (unit === 's' || unit === 'S') total += val * SECOND_MS;
+  }
+  if (matched !== input.length || total <= 0) return null;
+  return total;
+}
+
+function formatDuration(ms) {
+  if (ms === null || ms === undefined || Number(ms) === -1) return 'Permanent';
+  const n = Number(ms);
+  if (n <= 0) return '0h 0m 0s';
+  if (n >= MONTH_MS) {
+    const months = Math.floor(n / MONTH_MS);
+    const days = Math.floor((n % MONTH_MS) / DAY_MS);
+    const hours = Math.floor((n % DAY_MS) / HOUR_MS);
+    return `${months}M ${days}d ${hours}h`;
+  }
+  if (n >= DAY_MS) {
+    const days = Math.floor(n / DAY_MS);
+    const hours = Math.floor((n % DAY_MS) / HOUR_MS);
+    const mins = Math.floor((n % HOUR_MS) / MINUTE_MS);
+    return `${days}d ${hours}h ${mins}m`;
+  }
+  const hours = Math.floor(n / HOUR_MS);
+  const mins = Math.floor((n % HOUR_MS) / MINUTE_MS);
+  const secs = Math.floor((n % MINUTE_MS) / SECOND_MS);
+  return `${hours}h ${mins}m ${secs}s`;
+}
+
+function formatRemaining(expiresAt, now) {
+  if (expiresAt === null || expiresAt === undefined || Number(expiresAt) === -1) return 'Permanent';
+  const rem = Number(expiresAt) - now;
+  if (rem <= 0) return 'Abgelaufen';
+  return formatDuration(rem);
+}
+
+function isPunishmentActive(p, now) {
+  if (!p || !p.active) return false;
+  if (p.expires_at === null || Number(p.expires_at) === -1) return true;
+  return Number(p.expires_at) > now;
+}
+
+function formatPunishmentDto(p, now) {
+  if (!p) return null;
+  const active = isPunishmentActive(p, now);
+  const permanent = p.expires_at === null || Number(p.expires_at) === -1 || Number(p.duration_millis) === -1;
+  return {
+    id: Number(p.id),
+    type: p.type,
+    targetUuid: p.target_uuid,
+    targetName: p.target_name,
+    actorName: p.actor_name,
+    reason: p.reason,
+    durationMillis: Number(p.duration_millis),
+    durationText: formatDuration(p.duration_millis),
+    remainingText: active ? (permanent ? 'Permanent' : formatRemaining(p.expires_at, now)) : 'Inaktiv',
+    permanent,
+    active,
+    createdAt: Number(p.created_at),
+    expiresAt: p.expires_at !== null ? Number(p.expires_at) : null,
+    removedBy: p.removed_by || null,
+    shortenedBy: p.shortened_by || null
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Database Schema & Seed
+// ---------------------------------------------------------------------------
+
+async function initDatabase() {
+  pool = mysql.createPool({
+    host: DB_HOST,
+    port: DB_PORT,
+    user: DB_USER,
+    password: DB_PASS,
+    database: DB_NAME,
+    waitForConnections: true,
+    connectionLimit: 10,
+    charset: 'utf8mb4'
+  });
+
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS moderation_verify_codes (
+      code VARCHAR(16) PRIMARY KEY,
+      uuid VARCHAR(36) NOT NULL,
+      username VARCHAR(32) NOT NULL,
+      expires_at BIGINT NOT NULL
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
+  `);
+
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS moderation_web_actions (
+      id BIGINT AUTO_INCREMENT PRIMARY KEY,
+      action_type VARCHAR(24) NOT NULL,
+      punishment_id BIGINT NOT NULL,
+      actor_name VARCHAR(32) NOT NULL,
+      new_duration_millis BIGINT,
+      note VARCHAR(255),
+      processed TINYINT(1) NOT NULL DEFAULT 0,
+      created_at BIGINT NOT NULL
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
+  `);
+
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS moderation_staff_users (
+      id BIGINT AUTO_INCREMENT PRIMARY KEY,
+      username VARCHAR(64) NOT NULL UNIQUE,
+      password_hash VARCHAR(255) NOT NULL,
+      role VARCHAR(16) NOT NULL DEFAULT 'MODERATOR',
+      mc_username VARCHAR(32) NOT NULL,
+      created_at BIGINT NOT NULL
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
+  `);
+
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS moderation_web_sessions (
+      token VARCHAR(128) PRIMARY KEY,
+      session_type VARCHAR(16) NOT NULL,
+      subject_id VARCHAR(64) NOT NULL,
+      subject_name VARCHAR(64) NOT NULL,
+      role VARCHAR(16),
+      expires_at BIGINT NOT NULL
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
+  `);
+
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS moderation_appeals (
+      id BIGINT AUTO_INCREMENT PRIMARY KEY,
+      punishment_id BIGINT NOT NULL,
+      player_uuid VARCHAR(36) NOT NULL,
+      player_name VARCHAR(32) NOT NULL,
+      punishment_type VARCHAR(16) NOT NULL,
+      status VARCHAR(24) NOT NULL DEFAULT 'OPEN',
+      claimed_by_id BIGINT NULL,
+      claimed_by_name VARCHAR(64) NULL,
+      decision_type VARCHAR(24) NULL,
+      decision_note VARCHAR(500) NULL,
+      decision_duration VARCHAR(64) NULL,
+      created_at BIGINT NOT NULL,
+      updated_at BIGINT NOT NULL,
+      INDEX idx_appeals_player (player_uuid),
+      INDEX idx_appeals_status (status),
+      INDEX idx_appeals_punishment (punishment_id)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
+  `);
+
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS moderation_appeal_messages (
+      id BIGINT AUTO_INCREMENT PRIMARY KEY,
+      appeal_id BIGINT NOT NULL,
+      sender_type VARCHAR(16) NOT NULL,
+      sender_name VARCHAR(64) NOT NULL,
+      content TEXT NOT NULL,
+      decision_type VARCHAR(24) NULL,
+      created_at BIGINT NOT NULL,
+      INDEX idx_msg_appeal (appeal_id)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
+  `);
+
+  // Ensure initial admin account exists
+  const [admins] = await pool.query("SELECT id FROM moderation_staff_users WHERE role = 'ADMIN' LIMIT 1");
+  if (admins.length === 0 && INIT_ADMIN_PASS) {
+    await pool.query(
+      'INSERT INTO moderation_staff_users (username, password_hash, role, mc_username, created_at) VALUES (?, ?, ?, ?, ?)',
+      [INIT_ADMIN_USER.toLowerCase(), hashPassword(INIT_ADMIN_PASS), 'ADMIN', INIT_ADMIN_MC, Date.now()]
+    );
+    console.log(`[SWLegende Appeals] Admin-Konto '${INIT_ADMIN_USER}' wurde initial erstellt.`);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Sessions Middleware
+// ---------------------------------------------------------------------------
+
+async function createSession(type, subjectId, subjectName, role) {
+  const token = crypto.randomBytes(32).toString('hex');
+  const expiresAt = Date.now() + SESSION_TTL_MS;
+  await pool.query(
+    'INSERT INTO moderation_web_sessions (token, session_type, subject_id, subject_name, role, expires_at) VALUES (?, ?, ?, ?, ?, ?)',
+    [token, type, String(subjectId), subjectName, role || null, expiresAt]
+  );
+  return { token, expiresAt };
+}
+
+async function getSession(token, expectedType) {
+  if (!token) return null;
+  const [rows] = await pool.query(
+    'SELECT * FROM moderation_web_sessions WHERE token = ? AND session_type = ? AND expires_at > ? LIMIT 1',
+    [token, expectedType, Date.now()]
+  );
+  return rows[0] || null;
+}
+
+async function requirePlayer(req, res, next) {
+  try {
+    const sess = await getSession(req.cookies[PLAYER_COOKIE], 'PLAYER');
+    if (!sess) return res.status(401).json({ error: 'Bitte verknüpfe zuerst deinen Minecraft-Account.' });
+    req.playerSession = { uuid: sess.subject_id, username: sess.subject_name };
+    next();
+  } catch (err) {
+    next(err);
+  }
+}
+
+async function requireStaff(req, res, next) {
+  try {
+    const sess = await getSession(req.cookies[STAFF_COOKIE], 'STAFF');
+    if (!sess) return res.status(401).json({ error: 'Bitte melde dich im Team-Dashboard an.' });
+    const [users] = await pool.query(
+      'SELECT id, username, role, mc_username FROM moderation_staff_users WHERE id = ? LIMIT 1',
+      [Number(sess.subject_id)]
+    );
+    if (users.length === 0) return res.status(401).json({ error: 'Konto existiert nicht mehr.' });
+    req.staff = users[0];
+    next();
+  } catch (err) {
+    next(err);
+  }
+}
+
+function requireAdmin(req, res, next) {
+  if (!req.staff || req.staff.role !== 'ADMIN') {
+    return res.status(403).json({ error: 'Nur Administratoren dürfen diese Aktion ausführen.' });
+  }
+  next();
+}
+
+function cookieOptions() {
+  return {
+    httpOnly: true,
+    sameSite: 'lax',
+    secure: process.env.COOKIE_SECURE !== 'false',
+    maxAge: SESSION_TTL_MS,
+    path: '/ea'
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Express App
+// ---------------------------------------------------------------------------
+
+const app = express();
+app.set('trust proxy', 1);
+app.use(express.json({ limit: '256kb' }));
+app.use(cookieParser());
+
+// Static files mounted under /ea
+const publicDir = path.join(__dirname, 'public');
+app.use('/ea/assets', express.static(path.join(publicDir, 'assets')));
+app.use('/ea', express.static(publicDir, { index: false }));
+
+// Redirects & Pages
+app.get('/go/ea', (req, res) => res.redirect(302, '/ea'));
+app.get('/ea', (req, res) => res.sendFile(path.join(publicDir, 'index.html')));
+app.get('/ea/', (req, res) => res.sendFile(path.join(publicDir, 'index.html')));
+app.get(['/ea/staff', '/ea/staff/', '/ea/admin', '/ea/team'], (req, res) => {
+  res.sendFile(path.join(publicDir, 'staff.html'));
+});
+
+// ---------------------------------------------------------------------------
+// PLAYER API (/ea/api/player/*)
+// ---------------------------------------------------------------------------
+
+app.post('/ea/api/player/verify', async (req, res, next) => {
+  try {
+    const rawCode = String(req.body?.code || '').replace(/[^0-9]/g, '').trim();
+    if (rawCode.length !== 6) {
+      return res.status(400).json({ error: 'Bitte gib einen gültigen 6-stelligen Verifizierungscode ein.' });
+    }
+    const now = Date.now();
+    const [rows] = await pool.query(
+      'SELECT code, uuid, username, expires_at FROM moderation_verify_codes WHERE code = ? AND expires_at > ? LIMIT 1',
+      [rawCode, now]
+    );
+    if (rows.length === 0) {
+      return res.status(400).json({ error: 'Ungültiger oder abgelaufener Code. Nutze ingame /verify oder schaue auf deinen Ban-Screen.' });
+    }
+    const entry = rows[0];
+    await pool.query('DELETE FROM moderation_verify_codes WHERE code = ?', [entry.code]);
+
+    const { token } = await createSession('PLAYER', entry.uuid, entry.username, 'PLAYER');
+    res.cookie(PLAYER_COOKIE, token, cookieOptions());
+    res.json({ ok: true, player: { uuid: entry.uuid, username: entry.username } });
+  } catch (err) {
+    next(err);
+  }
+});
+
+app.post('/ea/api/player/logout', async (req, res, next) => {
+  try {
+    const token = req.cookies[PLAYER_COOKIE];
+    if (token) await pool.query('DELETE FROM moderation_web_sessions WHERE token = ?', [token]);
+    res.clearCookie(PLAYER_COOKIE, { path: '/ea' });
+    res.json({ ok: true });
+  } catch (err) {
+    next(err);
+  }
+});
+
+app.get('/ea/api/player/me', async (req, res, next) => {
+  try {
+    const sess = await getSession(req.cookies[PLAYER_COOKIE], 'PLAYER');
+    if (!sess) return res.json({ authenticated: false });
+
+    const uuid = sess.subject_id;
+    const now = Date.now();
+
+    const [punishments] = await pool.query(
+      'SELECT * FROM moderation_punishments WHERE target_uuid = ? ORDER BY id DESC LIMIT 30',
+      [uuid]
+    );
+
+    const activeBanRow = punishments.find(p => p.type === 'BAN' && isPunishmentActive(p, now)) || null;
+    const activeMuteRow = punishments.find(p => p.type === 'MUTE' && isPunishmentActive(p, now)) || null;
+
+    const [appeals] = await pool.query(`
+      SELECT a.*,
+             (SELECT COUNT(*) FROM moderation_appeal_messages m WHERE m.appeal_id = a.id) AS message_count,
+             p.reason AS punishment_reason,
+             p.duration_millis,
+             p.expires_at,
+             p.active AS punishment_active
+      FROM moderation_appeals a
+      LEFT JOIN moderation_punishments p ON p.id = a.punishment_id
+      WHERE a.player_uuid = ?
+      ORDER BY a.updated_at DESC
+    `, [uuid]);
+
+    res.json({
+      authenticated: true,
+      player: {
+        uuid,
+        username: sess.subject_name,
+        avatarUrl: `https://mc-heads.net/avatar/${uuid.replace(/-/g, '')}/64`
+      },
+      activeBan: formatPunishmentDto(activeBanRow, now),
+      activeMute: formatPunishmentDto(activeMuteRow, now),
+      appeals: appeals.map(a => ({
+        id: Number(a.id),
+        punishmentId: Number(a.punishment_id),
+        punishmentType: a.punishment_type,
+        reason: a.punishment_reason || '',
+        status: a.status,
+        messageCount: Number(a.message_count || 0),
+        createdAt: Number(a.created_at),
+        updatedAt: Number(a.updated_at)
+      }))
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+app.post('/ea/api/player/appeals', requirePlayer, async (req, res, next) => {
+  try {
+    const punishmentId = parseInt(req.body?.punishmentId, 10);
+    const content = String(req.body?.message || '').trim();
+    if (!punishmentId || Number.isNaN(punishmentId)) {
+      return res.status(400).json({ error: 'Ungültige Straf-ID.' });
+    }
+    if (content.length < 15) {
+      return res.status(400).json({ error: 'Bitte formuliere deinen Entbannungsantrag etwas ausführlicher (mind. 15 Zeichen).' });
+    }
+    if (content.length > 4000) {
+      return res.status(400).json({ error: 'Die Nachricht darf maximal 4000 Zeichen lang sein.' });
+    }
+
+    const now = Date.now();
+    const [pRows] = await pool.query(
+      'SELECT * FROM moderation_punishments WHERE id = ? AND target_uuid = ? LIMIT 1',
+      [punishmentId, req.playerSession.uuid]
+    );
+    if (pRows.length === 0 || !isPunishmentActive(pRows[0], now)) {
+      return res.status(400).json({ error: 'Diese Strafe ist nicht mehr aktiv.' });
+    }
+    const punishment = pRows[0];
+
+    const [existing] = await pool.query(
+      "SELECT id FROM moderation_appeals WHERE punishment_id = ? AND status IN ('OPEN', 'IN_PROGRESS') LIMIT 1",
+      [punishmentId]
+    );
+    if (existing.length > 0) {
+      return res.status(409).json({ error: 'Für diese Strafe existiert bereits ein offener Entbannungsantrag.', appealId: Number(existing[0].id) });
+    }
+
+    const [ins] = await pool.query(
+      `INSERT INTO moderation_appeals
+       (punishment_id, player_uuid, player_name, punishment_type, status, created_at, updated_at)
+       VALUES (?, ?, ?, ?, 'OPEN', ?, ?)`,
+      [punishmentId, req.playerSession.uuid, req.playerSession.username, punishment.type, now, now]
+    );
+    const appealId = Number(ins.insertId);
+
+    await pool.query(
+      `INSERT INTO moderation_appeal_messages (appeal_id, sender_type, sender_name, content, created_at)
+       VALUES (?, 'PLAYER', ?, ?, ?)`,
+      [appealId, req.playerSession.username, content, now]
+    );
+
+    res.status(201).json({ ok: true, appealId });
+  } catch (err) {
+    next(err);
+  }
+});
+
+app.get('/ea/api/player/appeals/:id', requirePlayer, async (req, res, next) => {
+  try {
+    const appealId = parseInt(req.params.id, 10);
+    const [rows] = await pool.query(
+      'SELECT * FROM moderation_appeals WHERE id = ? AND player_uuid = ? LIMIT 1',
+      [appealId, req.playerSession.uuid]
+    );
+    if (rows.length === 0) return res.status(404).json({ error: 'Entbannungsantrag nicht gefunden.' });
+    const appeal = rows[0];
+
+    const [pRows] = await pool.query('SELECT * FROM moderation_punishments WHERE id = ? LIMIT 1', [appeal.punishment_id]);
+    const [msgs] = await pool.query(
+      'SELECT id, sender_type, content, decision_type, created_at FROM moderation_appeal_messages WHERE appeal_id = ? ORDER BY id ASC',
+      [appealId]
+    );
+
+    const now = Date.now();
+    res.json({
+      appeal: {
+        id: Number(appeal.id),
+        punishmentId: Number(appeal.punishment_id),
+        punishmentType: appeal.punishment_type,
+        status: appeal.status,
+        decisionType: appeal.decision_type,
+        decisionNote: appeal.decision_note,
+        decisionDuration: appeal.decision_duration,
+        createdAt: Number(appeal.created_at),
+        updatedAt: Number(appeal.updated_at)
+      },
+      punishment: formatPunishmentDto(pRows[0] || null, now),
+      messages: msgs.map(m => ({
+        id: Number(m.id),
+        senderType: m.sender_type,
+        // Staff-Namen werden gegenüber Spielern IMMER anonymisiert!
+        senderLabel: m.sender_type === 'PLAYER' ? 'Du' : 'SWLegende.de Moderator',
+        content: m.content,
+        decisionType: m.decision_type,
+        createdAt: Number(m.created_at)
+      }))
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+app.post('/ea/api/player/appeals/:id/messages', requirePlayer, async (req, res, next) => {
+  try {
+    const appealId = parseInt(req.params.id, 10);
+    const content = String(req.body?.content || '').trim();
+    if (!content) return res.status(400).json({ error: 'Nachricht darf nicht leer sein.' });
+    if (content.length > 4000) return res.status(400).json({ error: 'Nachricht ist zu lang (max. 4000 Zeichen).' });
+
+    const [rows] = await pool.query(
+      'SELECT * FROM moderation_appeals WHERE id = ? AND player_uuid = ? LIMIT 1',
+      [appealId, req.playerSession.uuid]
+    );
+    if (rows.length === 0) return res.status(404).json({ error: 'Antrag nicht gefunden.' });
+    if (rows[0].status !== 'OPEN' && rows[0].status !== 'IN_PROGRESS') {
+      return res.status(400).json({ error: 'Dieser Entbannungsantrag wurde bereits abgeschlossen.' });
+    }
+
+    const now = Date.now();
+    await pool.query(
+      `INSERT INTO moderation_appeal_messages (appeal_id, sender_type, sender_name, content, created_at)
+       VALUES (?, 'PLAYER', ?, ?, ?)`,
+      [appealId, req.playerSession.username, content, now]
+    );
+    await pool.query('UPDATE moderation_appeals SET updated_at = ? WHERE id = ?', [now, appealId]);
+    res.status(201).json({ ok: true });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// ---------------------------------------------------------------------------
+// STAFF API (/ea/api/staff/*)
+// ---------------------------------------------------------------------------
+
+app.post('/ea/api/staff/login', async (req, res, next) => {
+  try {
+    const username = String(req.body?.username || '').trim().toLowerCase();
+    const password = String(req.body?.password || '');
+    if (!username || !password) {
+      return res.status(400).json({ error: 'Bitte Benutzername und Passwort eingeben.' });
+    }
+    const [rows] = await pool.query('SELECT * FROM moderation_staff_users WHERE LOWER(username) = ? LIMIT 1', [username]);
+    if (rows.length === 0 || !verifyPassword(password, rows[0].password_hash)) {
+      return res.status(401).json({ error: 'Ungültige Zugangsdaten.' });
+    }
+    const user = rows[0];
+    const { token } = await createSession('STAFF', user.id, user.username, user.role);
+    res.cookie(STAFF_COOKIE, token, cookieOptions());
+    res.json({
+      ok: true,
+      staff: {
+        id: Number(user.id),
+        username: user.username,
+        role: user.role,
+        mcUsername: user.mc_username,
+        avatarUrl: `https://mc-heads.net/avatar/${encodeURIComponent(user.mc_username)}/64`
+      }
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+app.post('/ea/api/staff/logout', async (req, res, next) => {
+  try {
+    const token = req.cookies[STAFF_COOKIE];
+    if (token) await pool.query('DELETE FROM moderation_web_sessions WHERE token = ?', [token]);
+    res.clearCookie(STAFF_COOKIE, { path: '/ea' });
+    res.json({ ok: true });
+  } catch (err) {
+    next(err);
+  }
+});
+
+app.get('/ea/api/staff/me', async (req, res, next) => {
+  try {
+    const sess = await getSession(req.cookies[STAFF_COOKIE], 'STAFF');
+    if (!sess) return res.json({ authenticated: false });
+    const [users] = await pool.query(
+      'SELECT id, username, role, mc_username FROM moderation_staff_users WHERE id = ? LIMIT 1',
+      [Number(sess.subject_id)]
+    );
+    if (users.length === 0) return res.json({ authenticated: false });
+    const u = users[0];
+    res.json({
+      authenticated: true,
+      staff: {
+        id: Number(u.id),
+        username: u.username,
+        role: u.role,
+        mcUsername: u.mc_username,
+        avatarUrl: `https://mc-heads.net/avatar/${encodeURIComponent(u.mc_username)}/64`
+      }
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+app.get('/ea/api/staff/appeals', requireStaff, async (req, res, next) => {
+  try {
+    const staffId = Number(req.staff.id);
+    const [rows] = await pool.query(`
+      SELECT a.*,
+             (SELECT COUNT(*) FROM moderation_appeal_messages m WHERE m.appeal_id = a.id) AS message_count,
+             p.reason AS punishment_reason,
+             p.duration_millis,
+             p.expires_at,
+             p.actor_name AS punished_by
+      FROM moderation_appeals a
+      LEFT JOIN moderation_punishments p ON p.id = a.punishment_id
+      ORDER BY a.updated_at DESC
+    `);
+
+    const mapRow = a => ({
+      id: Number(a.id),
+      punishmentId: Number(a.punishment_id),
+      punishmentType: a.punishment_type,
+      playerUuid: a.player_uuid,
+      playerName: a.player_name,
+      playerAvatarUrl: `https://mc-heads.net/avatar/${a.player_uuid.replace(/-/g, '')}/48`,
+      reason: a.punishment_reason || '',
+      punishedBy: a.punished_by || '-',
+      status: a.status,
+      claimedById: a.claimed_by_id ? Number(a.claimed_by_id) : null,
+      claimedByName: a.claimed_by_name || null,
+      messageCount: Number(a.message_count || 0),
+      createdAt: Number(a.created_at),
+      updatedAt: Number(a.updated_at)
+    });
+
+    // Offene Anträge: für alle sichtbar
+    const open = rows.filter(a => a.status === 'OPEN' && !a.claimed_by_id).map(mapRow);
+    // Deine Anträge: NUR die von DIESEM Teammitglied geclaimten Anträge!
+    const mine = rows.filter(a => a.status === 'IN_PROGRESS' && Number(a.claimed_by_id) === staffId).map(mapRow);
+    // Abgeschlossene Anträge (für eigene Übersicht / Admin)
+    const closed = rows
+      .filter(a => ['ACCEPTED', 'SHORTENED', 'DENIED'].includes(a.status) && (req.staff.role === 'ADMIN' || Number(a.claimed_by_id) === staffId))
+      .map(mapRow);
+
+    res.json({ open, mine, closed });
+  } catch (err) {
+    next(err);
+  }
+});
+
+app.post('/ea/api/staff/appeals/:id/claim', requireStaff, async (req, res, next) => {
+  try {
+    const appealId = parseInt(req.params.id, 10);
+    const now = Date.now();
+    const [result] = await pool.query(
+      `UPDATE moderation_appeals
+       SET status = 'IN_PROGRESS', claimed_by_id = ?, claimed_by_name = ?, updated_at = ?
+       WHERE id = ? AND status = 'OPEN' AND claimed_by_id IS NULL`,
+      [Number(req.staff.id), req.staff.mc_username, now, appealId]
+    );
+    if (result.affectedRows === 0) {
+      return res.status(409).json({ error: 'Dieser Antrag wurde bereits von einem anderen Teammitglied geclaimt.' });
+    }
+    res.json({ ok: true });
+  } catch (err) {
+    next(err);
+  }
+});
+
+app.post('/ea/api/staff/appeals/:id/unclaim', requireStaff, async (req, res, next) => {
+  try {
+    const appealId = parseInt(req.params.id, 10);
+    const [rows] = await pool.query('SELECT * FROM moderation_appeals WHERE id = ? LIMIT 1', [appealId]);
+    if (rows.length === 0) return res.status(404).json({ error: 'Antrag nicht gefunden.' });
+    const appeal = rows[0];
+    if (appeal.status !== 'IN_PROGRESS') {
+      return res.status(400).json({ error: 'Nur Anträge in Bearbeitung können freigegeben werden.' });
+    }
+    if (Number(appeal.claimed_by_id) !== Number(req.staff.id) && req.staff.role !== 'ADMIN') {
+      return res.status(403).json({ error: 'Du kannst nur deine eigenen geclaimten Anträge freigeben.' });
+    }
+    await pool.query(
+      "UPDATE moderation_appeals SET status = 'OPEN', claimed_by_id = NULL, claimed_by_name = NULL, updated_at = ? WHERE id = ?",
+      [Date.now(), appealId]
+    );
+    res.json({ ok: true });
+  } catch (err) {
+    next(err);
+  }
+});
+
+app.get('/ea/api/staff/appeals/:id', requireStaff, async (req, res, next) => {
+  try {
+    const appealId = parseInt(req.params.id, 10);
+    const [rows] = await pool.query('SELECT * FROM moderation_appeals WHERE id = ? LIMIT 1', [appealId]);
+    if (rows.length === 0) return res.status(404).json({ error: 'Antrag nicht gefunden.' });
+    const appeal = rows[0];
+
+    // Geclaimte Anträge sind nur für das claimende Teammitglied (oder Admin) sichtbar
+    if (appeal.status === 'IN_PROGRESS' && Number(appeal.claimed_by_id) !== Number(req.staff.id) && req.staff.role !== 'ADMIN') {
+      return res.status(403).json({ error: 'Dieser Antrag wird bereits von einem anderen Teammitglied bearbeitet.' });
+    }
+
+    const [pRows] = await pool.query('SELECT * FROM moderation_punishments WHERE id = ? LIMIT 1', [appeal.punishment_id]);
+    const [msgs] = await pool.query(
+      'SELECT id, sender_type, sender_name, content, decision_type, created_at FROM moderation_appeal_messages WHERE appeal_id = ? ORDER BY id ASC',
+      [appealId]
+    );
+
+    const now = Date.now();
+    res.json({
+      appeal: {
+        id: Number(appeal.id),
+        punishmentId: Number(appeal.punishment_id),
+        punishmentType: appeal.punishment_type,
+        playerUuid: appeal.player_uuid,
+        playerName: appeal.player_name,
+        playerAvatarUrl: `https://mc-heads.net/avatar/${appeal.player_uuid.replace(/-/g, '')}/64`,
+        status: appeal.status,
+        claimedById: appeal.claimed_by_id ? Number(appeal.claimed_by_id) : null,
+        claimedByName: appeal.claimed_by_name || null,
+        isClaimedByMe: Number(appeal.claimed_by_id) === Number(req.staff.id),
+        decisionType: appeal.decision_type,
+        decisionNote: appeal.decision_note,
+        decisionDuration: appeal.decision_duration,
+        createdAt: Number(appeal.created_at),
+        updatedAt: Number(appeal.updated_at)
+      },
+      punishment: formatPunishmentDto(pRows[0] || null, now),
+      messages: msgs.map(m => ({
+        id: Number(m.id),
+        senderType: m.sender_type,
+        senderLabel: m.sender_type === 'PLAYER' ? appeal.player_name : `${m.sender_name} (sichtbar als SWLegende.de Moderator)`,
+        content: m.content,
+        decisionType: m.decision_type,
+        createdAt: Number(m.created_at)
+      }))
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+app.post('/ea/api/staff/appeals/:id/messages', requireStaff, async (req, res, next) => {
+  try {
+    const appealId = parseInt(req.params.id, 10);
+    const content = String(req.body?.content || '').trim();
+    if (!content) return res.status(400).json({ error: 'Nachricht darf nicht leer sein.' });
+    if (content.length > 4000) return res.status(400).json({ error: 'Nachricht ist zu lang (max. 4000 Zeichen).' });
+
+    const [rows] = await pool.query('SELECT * FROM moderation_appeals WHERE id = ? LIMIT 1', [appealId]);
+    if (rows.length === 0) return res.status(404).json({ error: 'Antrag nicht gefunden.' });
+    const appeal = rows[0];
+
+    if (appeal.status !== 'IN_PROGRESS') {
+      return res.status(400).json({ error: 'Bitte claime den Antrag zuerst, bevor du antwortest.' });
+    }
+    if (Number(appeal.claimed_by_id) !== Number(req.staff.id) && req.staff.role !== 'ADMIN') {
+      return res.status(403).json({ error: 'Dieser Antrag wird von einem anderen Teammitglied bearbeitet.' });
+    }
+
+    const now = Date.now();
+    await pool.query(
+      `INSERT INTO moderation_appeal_messages (appeal_id, sender_type, sender_name, content, created_at)
+       VALUES (?, 'STAFF', ?, ?, ?)`,
+      [appealId, req.staff.mc_username, content, now]
+    );
+    await pool.query('UPDATE moderation_appeals SET updated_at = ? WHERE id = ?', [now, appealId]);
+    res.status(201).json({ ok: true });
+  } catch (err) {
+    next(err);
+  }
+});
+
+app.post('/ea/api/staff/appeals/:id/decision', requireStaff, async (req, res, next) => {
+  try {
+    const appealId = parseInt(req.params.id, 10);
+    const decision = String(req.body?.decision || '').toUpperCase();
+    const note = String(req.body?.note || '').trim();
+    const durationRaw = String(req.body?.duration || '').trim();
+
+    if (!['ACCEPT', 'SHORTEN', 'DENY'].includes(decision)) {
+      return res.status(400).json({ error: 'Ungültige Entscheidung.' });
+    }
+
+    const [rows] = await pool.query('SELECT * FROM moderation_appeals WHERE id = ? LIMIT 1', [appealId]);
+    if (rows.length === 0) return res.status(404).json({ error: 'Antrag nicht gefunden.' });
+    const appeal = rows[0];
+
+    if (appeal.status !== 'IN_PROGRESS') {
+      return res.status(400).json({ error: 'Bitte claime den Antrag zuerst, bevor du eine Entscheidung triffst.' });
+    }
+    if (Number(appeal.claimed_by_id) !== Number(req.staff.id) && req.staff.role !== 'ADMIN') {
+      return res.status(403).json({ error: 'Nur das bearbeitende Teammitglied darf entscheiden.' });
+    }
+
+    const [pRows] = await pool.query('SELECT * FROM moderation_punishments WHERE id = ? LIMIT 1', [appeal.punishment_id]);
+    const punishment = pRows[0];
+    if (!punishment) return res.status(404).json({ error: 'Zugehörige Strafe nicht gefunden.' });
+
+    const now = Date.now();
+    const actor = req.staff.mc_username;
+    let newStatus;
+    let decisionDurationText = null;
+    let decisionBannerContent;
+
+    if (decision === 'ACCEPT') {
+      newStatus = 'ACCEPTED';
+      await pool.query(
+        'UPDATE moderation_punishments SET active = 0, removed_by = ?, removed_at = ?, removed_reason = ? WHERE id = ?',
+        [`${actor} (Web)`, now, note || 'Entbannungsantrag angenommen', punishment.id]
+      );
+      await pool.query(
+        `INSERT INTO moderation_web_actions (action_type, punishment_id, actor_name, note, processed, created_at)
+         VALUES (?, ?, ?, ?, 0, ?)`,
+        [punishment.type === 'BAN' ? 'UNBAN' : 'UNMUTE', punishment.id, actor, note || 'Entbannungsantrag angenommen', now]
+      );
+      const actionText = punishment.type === 'BAN'
+        ? 'Dein Entbannungsantrag wurde angenommen. Dein Bann wurde aufgehoben!'
+        : 'Dein Entbannungsantrag wurde angenommen. Dein Chatbann wurde aufgehoben!';
+      decisionBannerContent = note ? `${actionText}\n\nHinweis: ${note}` : actionText;
+    } else if (decision === 'SHORTEN') {
+      const durationMs = parseDurationMs(durationRaw);
+      if (!durationMs) {
+        return res.status(400).json({ error: 'Bitte gib eine gültige neue Dauer an (z. B. 12h, 1d, 3d, 7d, 14d, 1M).' });
+      }
+      newStatus = 'SHORTENED';
+      decisionDurationText = formatDuration(durationMs);
+      const newExpiresAt = now + durationMs;
+      const updatedReason = punishment.reason.includes('[VERKÜRZT]')
+        ? punishment.reason
+        : `${punishment.reason} [VERKÜRZT]`;
+
+      await pool.query(
+        `UPDATE moderation_punishments
+         SET reason = ?, duration_millis = ?, expires_at = ?, shortened_by = ?, shortened_at = ?, active = 1
+         WHERE id = ?`,
+        [updatedReason, durationMs, newExpiresAt, `${actor} (Web)`, now, punishment.id]
+      );
+      await pool.query(
+        `INSERT INTO moderation_web_actions (action_type, punishment_id, actor_name, new_duration_millis, note, processed, created_at)
+         VALUES ('SHORTEN', ?, ?, ?, ?, 0, ?)`,
+        [punishment.id, actor, durationMs, note || null, now]
+      );
+      const baseText = `Deine Strafe wurde auf ${decisionDurationText} verkürzt.`;
+      decisionBannerContent = note ? `${baseText}\n\nHinweis: ${note}` : baseText;
+    } else {
+      newStatus = 'DENIED';
+      const baseText = 'Dein Entbannungsantrag wurde abgelehnt. Deine Strafe bleibt bestehen.';
+      decisionBannerContent = note ? `${baseText}\n\nBegründung: ${note}` : baseText;
+    }
+
+    await pool.query(
+      `UPDATE moderation_appeals
+       SET status = ?, decision_type = ?, decision_note = ?, decision_duration = ?, updated_at = ?
+       WHERE id = ?`,
+      [newStatus, decision, note || null, decisionDurationText, now, appealId]
+    );
+
+    await pool.query(
+      `INSERT INTO moderation_appeal_messages (appeal_id, sender_type, sender_name, content, decision_type, created_at)
+       VALUES (?, 'DECISION', ?, ?, ?, ?)`,
+      [appealId, actor, decisionBannerContent, decision, now]
+    );
+
+    res.json({ ok: true, status: newStatus });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// ---------------------------------------------------------------------------
+// ADMIN STAFF ACCOUNT MANAGEMENT (/ea/api/staff/accounts)
+// ---------------------------------------------------------------------------
+
+app.get('/ea/api/staff/accounts', requireStaff, requireAdmin, async (req, res, next) => {
+  try {
+    const [rows] = await pool.query(
+      'SELECT id, username, role, mc_username, created_at FROM moderation_staff_users ORDER BY role ASC, username ASC'
+    );
+    res.json({
+      accounts: rows.map(u => ({
+        id: Number(u.id),
+        username: u.username,
+        role: u.role,
+        mcUsername: u.mc_username,
+        avatarUrl: `https://mc-heads.net/avatar/${encodeURIComponent(u.mc_username)}/48`,
+        createdAt: Number(u.created_at)
+      }))
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+app.post('/ea/api/staff/accounts', requireStaff, requireAdmin, async (req, res, next) => {
+  try {
+    const username = String(req.body?.username || '').trim().toLowerCase();
+    const password = String(req.body?.password || '');
+    const mcUsername = String(req.body?.mcUsername || '').trim();
+    const role = String(req.body?.role || 'MODERATOR').toUpperCase() === 'ADMIN' ? 'ADMIN' : 'MODERATOR';
+
+    if (!/^[a-z0-9._-]{3,32}$/.test(username)) {
+      return res.status(400).json({ error: 'Benutzername muss 3–32 Zeichen lang sein (a-z, 0-9, ., _, -).' });
+    }
+    if (password.length < 6) {
+      return res.status(400).json({ error: 'Passwort muss mindestens 6 Zeichen lang sein.' });
+    }
+    if (!mcUsername || mcUsername.length > 32) {
+      return res.status(400).json({ error: 'Bitte gib einen gültigen Minecraft-Namen ein.' });
+    }
+
+    const [exists] = await pool.query('SELECT id FROM moderation_staff_users WHERE LOWER(username) = ? LIMIT 1', [username]);
+    if (exists.length > 0) {
+      return res.status(409).json({ error: 'Ein Konto mit diesem Benutzernamen existiert bereits.' });
+    }
+
+    await pool.query(
+      'INSERT INTO moderation_staff_users (username, password_hash, role, mc_username, created_at) VALUES (?, ?, ?, ?, ?)',
+      [username, hashPassword(password), role, mcUsername, Date.now()]
+    );
+    res.status(201).json({ ok: true });
+  } catch (err) {
+    next(err);
+  }
+});
+
+app.delete('/ea/api/staff/accounts/:id', requireStaff, requireAdmin, async (req, res, next) => {
+  try {
+    const id = parseInt(req.params.id, 10);
+    if (id === Number(req.staff.id)) {
+      return res.status(400).json({ error: 'Du kannst dein eigenes Konto nicht löschen.' });
+    }
+    await pool.query('DELETE FROM moderation_staff_users WHERE id = ?', [id]);
+    await pool.query("DELETE FROM moderation_web_sessions WHERE session_type = 'STAFF' AND subject_id = ?", [String(id)]);
+    res.json({ ok: true });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// Error handler
+app.use((err, req, res, _next) => {
+  console.error('[SWLegende Appeals Error]', err);
+  res.status(500).json({ error: 'Interner Serverfehler. Bitte versuche es erneut.' });
+});
+
+initDatabase()
+  .then(() => {
+    app.listen(PORT, '127.0.0.1', () => {
+      console.log(`[SWLegende Appeals] Läuft auf http://127.0.0.1:${PORT}/ea (Team: /ea/staff)`);
+    });
+  })
+  .catch(err => {
+    console.error('[SWLegende Appeals] Datenbank-Start fehlgeschlagen:', err);
+    process.exit(1);
+  });

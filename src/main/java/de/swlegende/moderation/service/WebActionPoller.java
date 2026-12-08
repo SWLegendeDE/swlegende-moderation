@@ -1,0 +1,127 @@
+package de.swlegende.moderation.service;
+
+import de.swlegende.moderation.database.PunishmentRepository;
+import de.swlegende.moderation.database.PunishmentRepository.WebAction;
+import de.swlegende.moderation.discord.DiscordBotService;
+import de.swlegende.moderation.model.Punishment;
+import de.swlegende.moderation.model.PunishmentType;
+import de.swlegende.moderation.util.DurationUtil;
+import com.velocitypowered.api.proxy.ProxyServer;
+import org.slf4j.Logger;
+
+import java.util.List;
+import java.util.Optional;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.TimeUnit;
+
+/**
+ * Synchronisiert Aktionen aus dem Web-Team-Dashboard (Entbannen, Entmuten, Verkürzen)
+ * in Echtzeit auf den Velocity-Proxy, die Lobby und den Discord-Bot.
+ */
+public class WebActionPoller {
+
+    private final ProxyServer server;
+    private final PunishmentRepository repository;
+    private final ModerationService moderationService;
+    private final MessageService messages;
+    private final NotifyService notifyService;
+    private final DiscordBotService discordBot;
+    private final Logger logger;
+
+    private ScheduledExecutorService scheduler;
+
+    public WebActionPoller(
+            ProxyServer server,
+            PunishmentRepository repository,
+            ModerationService moderationService,
+            MessageService messages,
+            NotifyService notifyService,
+            DiscordBotService discordBot,
+            Logger logger
+    ) {
+        this.server = server;
+        this.repository = repository;
+        this.moderationService = moderationService;
+        this.messages = messages;
+        this.notifyService = notifyService;
+        this.discordBot = discordBot;
+        this.logger = logger;
+    }
+
+    public void start() {
+        this.scheduler = Executors.newSingleThreadScheduledExecutor(r -> {
+            Thread t = new Thread(r, "SWLegende-WebAction-Poller");
+            t.setDaemon(true);
+            return t;
+        });
+        this.scheduler.scheduleAtFixedRate(this::pollOnce, 2, 2, TimeUnit.SECONDS);
+    }
+
+    public void stop() {
+        if (scheduler != null) {
+            scheduler.shutdownNow();
+            scheduler = null;
+        }
+    }
+
+    private void pollOnce() {
+        try {
+            List<WebAction> actions = repository.findPendingWebActions();
+            for (WebAction action : actions) {
+                try {
+                    processAction(action);
+                } catch (Exception ex) {
+                    logger.error("Fehler beim Verarbeiten von Web-Aktion #{}: {}", action.id(), ex.getMessage());
+                } finally {
+                    repository.markWebActionProcessed(action.id());
+                }
+            }
+        } catch (Exception ex) {
+            logger.debug("Web-Action-Poll Fehler: {}", ex.getMessage());
+        }
+    }
+
+    private void processAction(WebAction action) throws Exception {
+        Optional<Punishment> opt = repository.findById(action.punishmentId());
+        if (opt.isEmpty()) {
+            return;
+        }
+        Punishment p = opt.get();
+        String actor = action.actorName() + " (Web)";
+
+        switch (action.actionType().toUpperCase()) {
+            case "UNBAN", "UNMUTE" -> {
+                if (p.type() == PunishmentType.MUTE) {
+                    moderationService.evictPlayer(p.targetUuid());
+                    server.getPlayer(p.targetUuid()).ifPresent(player -> {
+                        moderationService.syncUnmuteToBackend(player);
+                        player.sendMessage(messages.prefixed("<green>Dein Chat-Ausschluss wurde über das Entbannungsportal aufgehoben."));
+                    });
+                    notifyService.notifyUnmute(p, actor);
+                } else {
+                    notifyService.notifyUnban(p, actor);
+                }
+                moderationService.refreshActiveNameCachesAsync();
+                discordBot.logPunishmentRemoved(p, actor, action.note() != null ? action.note() : "Entbannungsantrag angenommen");
+            }
+            case "SHORTEN" -> {
+                if (p.type() == PunishmentType.MUTE) {
+                    moderationService.loadActiveMuteAsync(p.targetUuid());
+                    server.getPlayer(p.targetUuid()).ifPresent(player ->
+                            player.sendMessage(messages.prefixed(
+                                    "<yellow>Dein Mute wurde über das Entbannungsportal auf <white>"
+                                            + DurationUtil.formatDuration(p.durationMillis()) + " <yellow>verkürzt."
+                            ))
+                    );
+                    notifyService.notifyShortenMute(p, actor);
+                } else {
+                    notifyService.notifyShortenBan(p, actor);
+                }
+                discordBot.logPunishmentShortened(p, actor);
+            }
+            default -> {
+            }
+        }
+    }
+}
