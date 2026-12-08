@@ -1,5 +1,7 @@
 package de.swlegende.moderation.listener;
 
+import com.velocitypowered.api.proxy.Player;
+import com.velocitypowered.api.proxy.ProxyServer;
 import de.swlegende.moderation.config.ConfigManager;
 import de.swlegende.moderation.discord.DiscordBotService;
 import de.swlegende.moderation.util.DurationUtil;
@@ -10,35 +12,41 @@ import net.luckperms.api.event.EventSubscription;
 import net.luckperms.api.event.log.LogBroadcastEvent;
 import net.luckperms.api.event.log.LogPublishEvent;
 import net.luckperms.api.model.group.Group;
+import net.luckperms.api.model.user.User;
+import net.luckperms.api.node.Node;
 import org.slf4j.Logger;
 
 import java.awt.Color;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.TimeUnit;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * Lauscht auf LuckPerms-Rangänderungen (Befehle & Web-Editor) und sendet kompakte
- * Discord-Embeds im gewünschten Stil mit der passenden Rang-Farbe links:
- *   - "<Actor> added the rank <Rank> to <Target> for lifetime"
- *   - "<Actor> added the rank <Rank> to <Target> for <Duration>"
- *   - "<Actor> removed the rank <Rank> from <Target>"
+ * Lauscht auf LuckPerms-Rangänderungen (Befehle & Web-Editor), sendet kompakte
+ * Discord-Embeds mit der passenden Rang-Farbe links und sorgt dafür, dass abgelaufene
+ * temporäre Ränge (addtemp/settemp) sofort in Datenbank & Lobby-Tablist entfernt werden.
  */
 public class LuckPermsRankLogListener {
 
     private static final Pattern HEX_PATTERN = Pattern.compile("#([0-9a-fA-F]{6})");
     private static final Pattern LEGACY_COLOR_PATTERN = Pattern.compile("[&§]([0-9a-fA-F])");
 
+    private final ProxyServer server;
     private final ConfigManager config;
     private final DiscordBotService discordBot;
     private final Logger logger;
 
     private final List<EventSubscription<?>> subscriptions = new ArrayList<>();
     private final Map<String, Long> recentEvents = new ConcurrentHashMap<>();
+    private ScheduledExecutorService expiryScheduler;
     private LuckPerms luckPerms;
 
-    public LuckPermsRankLogListener(ConfigManager config, DiscordBotService discordBot, Logger logger) {
+    public LuckPermsRankLogListener(ProxyServer server, ConfigManager config, DiscordBotService discordBot, Logger logger) {
+        this.server = server;
         this.config = config;
         this.discordBot = discordBot;
         this.logger = logger;
@@ -49,13 +57,27 @@ public class LuckPermsRankLogListener {
             this.luckPerms = LuckPermsProvider.get();
             subscriptions.add(luckPerms.getEventBus().subscribe(LogPublishEvent.class, e -> handleAction(e.getEntry())));
             subscriptions.add(luckPerms.getEventBus().subscribe(LogBroadcastEvent.class, e -> handleAction(e.getEntry())));
-            logger.info("LuckPerms Rang-Log-Listener erfolgreich registriert!");
+
+            // Prüft alle 2 Sekunden alle Online-Spieler auf abgelaufene temporäre Ränge,
+            // entfernt sie sofort aus der DB und pusht ein Live-Update an alle Server (inkl. Lobby-Tablist).
+            this.expiryScheduler = Executors.newSingleThreadScheduledExecutor(r -> {
+                Thread t = new Thread(r, "SWLegende-TempRank-Expiry");
+                t.setDaemon(true);
+                return t;
+            });
+            this.expiryScheduler.scheduleAtFixedRate(this::auditExpiredTempRanks, 2, 2, TimeUnit.SECONDS);
+
+            logger.info("LuckPerms Rang-Log-Listener & Temp-Rang-Expiry-Sync erfolgreich registriert!");
         } catch (IllegalStateException | NoClassDefFoundError ex) {
             logger.warn("LuckPerms wurde nicht gefunden — Rang-Log ist deaktiviert: {}", ex.getMessage());
         }
     }
 
     public void unregister() {
+        if (expiryScheduler != null) {
+            expiryScheduler.shutdownNow();
+            expiryScheduler = null;
+        }
         for (EventSubscription<?> sub : subscriptions) {
             try {
                 sub.close();
@@ -63,6 +85,32 @@ public class LuckPermsRankLogListener {
             }
         }
         subscriptions.clear();
+    }
+
+    private void auditExpiredTempRanks() {
+        if (luckPerms == null || server == null) {
+            return;
+        }
+        for (Player player : server.getAllPlayers()) {
+            try {
+                User user = luckPerms.getUserManager().getUser(player.getUniqueId());
+                if (user == null) {
+                    continue;
+                }
+                boolean hasExpired = user.getNodes().stream().anyMatch(Node::hasExpired);
+                if (hasExpired) {
+                    user.auditTemporaryNodes();
+                    luckPerms.getUserManager().saveUser(user).thenRun(() ->
+                            luckPerms.getMessagingService().ifPresent(ms -> {
+                                ms.pushUserUpdate(user);
+                                ms.pushUpdate();
+                            })
+                    );
+                }
+            } catch (Exception ex) {
+                logger.debug("Fehler beim Prüfen abgelaufener Temp-Ränge für {}: {}", player.getUsername(), ex.getMessage());
+            }
+        }
     }
 
     private void handleAction(Action action) {

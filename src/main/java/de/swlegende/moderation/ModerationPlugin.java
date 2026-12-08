@@ -99,7 +99,7 @@ public class ModerationPlugin {
             ));
 
             // LuckPerms Rang-Log-Listener registrieren
-            this.rankLogListener = new LuckPermsRankLogListener(configManager, discordBotService, logger);
+            this.rankLogListener = new LuckPermsRankLogListener(server, configManager, discordBotService, logger);
             this.rankLogListener.register();
 
             // Commands registrieren
