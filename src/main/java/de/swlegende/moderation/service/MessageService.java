@@ -61,7 +61,7 @@ public class MessageService {
         return mm.deserialize(raw)
                 .hoverEvent(HoverEvent.showText(mm.deserialize(
                         "<gray>Klicke, um <aqua>/" + commandBase + " <Spieler> " + template.id() + "</aqua> vorzubereiten\n"
-                                + "<gray>Grund: <white>" + escapeMiniMessage(template.name()) + "\n"
+                                + "<gray>Grund: <#FF6B6B>" + escapeMiniMessage(template.name()) + "\n"
                                 + "<gray>Dauer: <yellow>" + escapeMiniMessage(template.formattedDuration())
                 )))
                 .clickEvent(ClickEvent.suggestCommand("/" + commandBase + "  " + template.id()));
@@ -146,7 +146,7 @@ public class MessageService {
     public Component buildKickNotifyMessage(String targetName, String actorName, String reason) {
         String template = config.getNotifyMessage(
                 "kick",
-                "{prefix}<aqua>{actor} <gray>hat <yellow>{target} <gray>gekickt <dark_gray>[<white>{reason}<dark_gray>]"
+                "{prefix}<aqua>{actor} <gray>hat <yellow>{target} <gray>gekickt <dark_gray>[<#FF6B6B>{reason}<dark_gray>]"
         );
         String resolved = template
                 .replace("{prefix}", config.getPrefix())

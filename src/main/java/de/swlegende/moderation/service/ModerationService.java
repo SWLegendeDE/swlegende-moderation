@@ -232,7 +232,7 @@ public class ModerationService {
 
         if (actor instanceof Player staffPlayer && (!Permissions.has(staffPlayer, Permissions.NOTIFY) || !notifyService.isNotifyEnabled(staffPlayer.getUniqueId()))) {
             actor.sendMessage(messages.prefixed(
-                    "<yellow>" + MessageService.escapeMiniMessage(target.getUsername()) + " <gray>wurde gekickt <dark_gray>[<white>"
+                    "<yellow>" + MessageService.escapeMiniMessage(target.getUsername()) + " <gray>wurde gekickt <dark_gray>[<#FF6B6B>"
                             + MessageService.escapeMiniMessage(finalReason) + "<dark_gray>]"
             ));
         }
@@ -282,7 +282,7 @@ public class ModerationService {
                 String shortenCmd = type == PunishmentType.BAN ? "/shorten ban" : "/shorten mute";
                 actor.sendMessage(messages.prefixed(
                         "<red>" + MessageService.escapeMiniMessage(target.username()) + " ist bereits " + label
-                                + " <dark_gray>(<gray>#" + ex.id() + "<dark_gray>, <white>" + MessageService.escapeMiniMessage(ex.reason())
+                                + " <dark_gray>(<gray>#" + ex.id() + "<dark_gray>, <#FF6B6B>" + MessageService.escapeMiniMessage(ex.reason())
                                 + "<dark_gray>, <yellow>" + DurationUtil.formatRemaining(ex.expiresAt(), now)
                                 + "<dark_gray>). <gray>Nutze <aqua>" + shortenCmd + " <gray>oder <aqua>"
                                 + (type == PunishmentType.BAN ? "/unban" : "/unmute") + "<gray>."
@@ -349,7 +349,7 @@ public class ModerationService {
                 String verb = type == PunishmentType.BAN ? "gebannt" : "gemutet";
                 actor.sendMessage(messages.prefixed(
                         "<green>" + MessageService.escapeMiniMessage(saved.targetName()) + " <gray>wurde erfolgreich " + verb
-                                + " <dark_gray>[<white>" + MessageService.escapeMiniMessage(saved.reason())
+                                + " <dark_gray>[<#FF6B6B>" + MessageService.escapeMiniMessage(saved.reason())
                                 + "<dark_gray>, <yellow>" + DurationUtil.formatDuration(saved.durationMillis())
                                 + "<dark_gray>, <gray>#" + saved.id() + "<dark_gray>]"
                 ));
@@ -455,7 +455,7 @@ public class ModerationService {
                         activeMuteCache.put(updated.targetUuid(), updated);
                         syncMuteToBackend(p, updated);
                         p.sendMessage(messages.prefixed(
-                                "<yellow>Dein Mute wurde auf <white>" + DurationUtil.formatDuration(newDurationMillis) + " <yellow>verkürzt."
+                                "<yellow>Dein Mute wurde auf <#FF6B6B>" + DurationUtil.formatDuration(newDurationMillis) + " <yellow>verkürzt."
                         ));
                     });
                     notifyService.notifyShortenMute(updated, actorName);
@@ -468,8 +468,8 @@ public class ModerationService {
                 if (actor instanceof Player staffPlayer && (!Permissions.has(staffPlayer, Permissions.NOTIFY) || !notifyService.isNotifyEnabled(staffPlayer.getUniqueId()))) {
                     String noun = type == PunishmentType.BAN ? "Ban" : "Mute";
                     actor.sendMessage(messages.prefixed(
-                            "<yellow>Der " + noun + " von <white>" + MessageService.escapeMiniMessage(updated.targetName())
-                                    + " <yellow>wurde auf <white>" + DurationUtil.formatDuration(newDurationMillis)
+                            "<yellow>Der " + noun + " von <#FF6B6B>" + MessageService.escapeMiniMessage(updated.targetName())
+                                    + " <yellow>wurde auf <#FF6B6B>" + DurationUtil.formatDuration(newDurationMillis)
                                     + " <yellow>verkürzt <dark_gray>(<gray>#" + updated.id() + "<dark_gray>)"
                     ));
                 }

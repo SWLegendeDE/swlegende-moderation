@@ -100,13 +100,13 @@ public class CheckCommand implements SimpleCommand {
             source.sendMessage(messages.parse("<dark_gray><strikethrough>                                        </strikethrough>"));
             source.sendMessage(messages.prefixed("<aqua>" + typeLabel + "-Details <dark_gray>#" + p.id()
                     + " " + (active ? "<red>[AKTIV]" : "<green>[INAKTIV]")));
-            source.sendMessage(messages.parse("<gray>Spieler: <white>" + MessageService.escapeMiniMessage(p.targetName())));
+            source.sendMessage(messages.parse("<gray>Spieler: <yellow>" + MessageService.escapeMiniMessage(p.targetName())));
             source.sendMessage(messages.parse("<gray>Von: <aqua>" + MessageService.escapeMiniMessage(p.actorName())));
-            source.sendMessage(messages.parse("<gray>Grund: <white>" + MessageService.escapeMiniMessage(p.reason())));
+            source.sendMessage(messages.parse("<gray>Grund: <yellow>" + MessageService.escapeMiniMessage(p.reason())));
             source.sendMessage(messages.parse("<gray>Dauer: <yellow>" + DurationUtil.formatDuration(p.durationMillis())
                     + (active ? " <dark_gray>(Rest: <yellow>" + DurationUtil.formatRemaining(p.expiresAt(), now) + "<dark_gray>)" : "")));
-            source.sendMessage(messages.parse("<gray>Erstellt am: <white>" + DurationUtil.formatTimestamp(p.createdAt(), config.getZoneId())));
-            source.sendMessage(messages.parse("<gray>Gültig bis: <white>" + DurationUtil.formatTimestamp(p.expiresAt(), config.getZoneId())));
+            source.sendMessage(messages.parse("<gray>Erstellt am: <yellow>" + DurationUtil.formatTimestamp(p.createdAt(), config.getZoneId())));
+            source.sendMessage(messages.parse("<gray>Gültig bis: <yellow>" + DurationUtil.formatTimestamp(p.expiresAt(), config.getZoneId())));
             if (p.shortenedBy() != null) {
                 source.sendMessage(messages.parse("<gray>Verkürzt von: <yellow>" + MessageService.escapeMiniMessage(p.shortenedBy())));
             }
@@ -136,12 +136,12 @@ public class CheckCommand implements SimpleCommand {
             Optional<Punishment> activeMute = repository.findActivePunishment(profile.uuid(), PunishmentType.MUTE, now);
 
             source.sendMessage(messages.parse("<dark_gray><strikethrough>                                        </strikethrough>"));
-            source.sendMessage(messages.prefixed("<aqua>Strafübersicht für <white>" + MessageService.escapeMiniMessage(profile.username())));
+            source.sendMessage(messages.prefixed("<aqua>Strafübersicht für <yellow>" + MessageService.escapeMiniMessage(profile.username())));
 
             if (activeBan.isPresent()) {
                 Punishment b = activeBan.get();
                 source.sendMessage(messages.parse("<gray>Aktiver Ban: <red>JA <dark_gray>(<gray>#" + b.id()
-                        + "<dark_gray>, <white>" + MessageService.escapeMiniMessage(b.reason())
+                        + "<dark_gray>, <yellow>" + MessageService.escapeMiniMessage(b.reason())
                         + "<dark_gray>, <yellow>" + DurationUtil.formatRemaining(b.expiresAt(), now) + "<dark_gray>)"));
             } else {
                 source.sendMessage(messages.parse("<gray>Aktiver Ban: <green>NEIN"));
@@ -150,7 +150,7 @@ public class CheckCommand implements SimpleCommand {
             if (activeMute.isPresent()) {
                 Punishment m = activeMute.get();
                 source.sendMessage(messages.parse("<gray>Aktiver Mute: <red>JA <dark_gray>(<gray>#" + m.id()
-                        + "<dark_gray>, <white>" + MessageService.escapeMiniMessage(m.reason())
+                        + "<dark_gray>, <yellow>" + MessageService.escapeMiniMessage(m.reason())
                         + "<dark_gray>, <yellow>" + DurationUtil.formatRemaining(m.expiresAt(), now) + "<dark_gray>)"));
             } else {
                 source.sendMessage(messages.parse("<gray>Aktiver Mute: <green>NEIN"));
@@ -164,7 +164,7 @@ public class CheckCommand implements SimpleCommand {
                         String statusTag = p.isCurrentlyActive(now) ? "<red>AKTIV" : "<dark_gray>INAKTIV";
                         source.sendMessage(messages.parse(
                                 "<gray>↳ <dark_aqua>#" + p.id()
-                                        + " <gray>[" + p.type().name() + "] <white>" + MessageService.escapeMiniMessage(p.reason())
+                                        + " <gray>[" + p.type().name() + "] <yellow>" + MessageService.escapeMiniMessage(p.reason())
                                         + " <dark_gray>[" + DurationUtil.formatDuration(p.durationMillis()) + "] "
                                         + "<gray>von <aqua>" + MessageService.escapeMiniMessage(p.actorName())
                                         + " <dark_gray>(" + statusTag + "<dark_gray>)"

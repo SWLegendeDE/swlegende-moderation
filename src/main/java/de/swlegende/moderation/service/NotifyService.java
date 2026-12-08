@@ -79,7 +79,7 @@ public class NotifyService {
     public void notifyBan(Punishment punishment) {
         Component msg = messages.buildNotifyMessage(
                 "ban",
-                "{prefix}<aqua>{actor} <gray>hat <red>{target} <gray>gebannt <dark_gray>[<white>{reason}<dark_gray>, <yellow>{duration}<dark_gray>, <gray>#{id}<dark_gray>]",
+                "{prefix}<aqua>{actor} <gray>hat <red>{target} <gray>gebannt <dark_gray>[<#FF6B6B>{reason}<dark_gray>, <yellow>{duration}<dark_gray>, <gray>#{id}<dark_gray>]",
                 punishment,
                 punishment.actorName()
         );
@@ -89,7 +89,7 @@ public class NotifyService {
     public void notifyMute(Punishment punishment) {
         Component msg = messages.buildNotifyMessage(
                 "mute",
-                "{prefix}<aqua>{actor} <gray>hat <red>{target} <gray>gemutet <dark_gray>[<white>{reason}<dark_gray>, <yellow>{duration}<dark_gray>, <gray>#{id}<dark_gray>]",
+                "{prefix}<aqua>{actor} <gray>hat <red>{target} <gray>gemutet <dark_gray>[<#FF6B6B>{reason}<dark_gray>, <yellow>{duration}<dark_gray>, <gray>#{id}<dark_gray>]",
                 punishment,
                 punishment.actorName()
         );
@@ -123,7 +123,7 @@ public class NotifyService {
     public void notifyShortenBan(Punishment punishment, String actorName) {
         Component msg = messages.buildNotifyMessage(
                 "shorten-ban",
-                "{prefix}<aqua>{actor} <gray>hat den Ban von <yellow>{target} <gray>verkürzt <dark_gray>[<white>{reason}<dark_gray>, <yellow>{duration}<dark_gray>, <gray>#{id}<dark_gray>]",
+                "{prefix}<aqua>{actor} <gray>hat den Ban von <yellow>{target} <gray>verkürzt <dark_gray>[<#FF6B6B>{reason}<dark_gray>, <yellow>{duration}<dark_gray>, <gray>#{id}<dark_gray>]",
                 punishment,
                 actorName
         );
@@ -133,7 +133,7 @@ public class NotifyService {
     public void notifyShortenMute(Punishment punishment, String actorName) {
         Component msg = messages.buildNotifyMessage(
                 "shorten-mute",
-                "{prefix}<aqua>{actor} <gray>hat den Mute von <yellow>{target} <gray>verkürzt <dark_gray>[<white>{reason}<dark_gray>, <yellow>{duration}<dark_gray>, <gray>#{id}<dark_gray>]",
+                "{prefix}<aqua>{actor} <gray>hat den Mute von <yellow>{target} <gray>verkürzt <dark_gray>[<#FF6B6B>{reason}<dark_gray>, <yellow>{duration}<dark_gray>, <gray>#{id}<dark_gray>]",
                 punishment,
                 actorName
         );
