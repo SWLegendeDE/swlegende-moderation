@@ -229,6 +229,7 @@ public final class PermissionsExportService {
             sb.append("    - moderation.ban.bypass       (Schutz vor Bans)\n");
             sb.append("    - moderation.mute.bypass      (Schutz vor Mutes)\n");
             sb.append("    - moderation.kick.bypass      (Schutz vor Kicks)\n");
+            sb.append("    - swlegende.wartung.bypass    (Während Wartungen joinen — jedes Teammitglied)\n");
             sb.append("    - swlegende.wartung.admin     (Wartungsmodus an-/ausschalten /wartung)\n");
             sb.append("    - velocity.command.glist      (Online-Spielerliste /glist)\n");
             sb.append("    - velocity.command.server     (Server wechseln /server)\n");
@@ -240,6 +241,7 @@ public final class PermissionsExportService {
             sb.append("    /lpv group seniormoderator permission set moderation.ban.bypass true\n");
             sb.append("    /lpv group seniormoderator permission set moderation.mute.bypass true\n");
             sb.append("    /lpv group seniormoderator permission set moderation.kick.bypass true\n");
+            sb.append("    /lpv group seniormoderator permission set swlegende.wartung.bypass true\n");
             sb.append("    /lpv group seniormoderator permission set swlegende.wartung.admin true\n");
             sb.append("    /lpv group seniormoderator permission set velocity.command.glist true\n");
             sb.append("    /lpv group seniormoderator permission set velocity.command.server true\n\n");
