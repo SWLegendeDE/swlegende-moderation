@@ -35,8 +35,14 @@ public class NickService {
             "Lukas", "Jonas", "Finn", "Mika", "Leon", "Noah", "Elias", "Moritz",
             "Fabian", "Niklas", "Tobias", "Pascal", "Robin", "Sven", "Nils",
             "Henrik", "Linus", "Timo", "Florian", "Julian", "Matteo", "Emil",
-            "Oskar", "Anton", "Klara", "Hannah", "Lea", "Mia", "Emma", "Sofie"
+            "Oskar", "Anton", "Klara", "Hannah", "Lea", "Mia", "Emma", "Sofie",
+            "Max", "Paul", "Felix", "Ben", "Tim", "Jan", "Tom", "Erik",
+            "David", "Daniel", "Simon", "Philipp", "Jakob", "Luca", "Nico", "Alex",
+            "Marco", "Kevin", "Dennis", "Marcel", "Stefan", "Chris", "Patrick", "dominik",
+            "Lena", "Laura", "Anna", "Lisa", "Sarah", "Marie", "Julia", "Nina"
     );
+
+    private static final int RECENT_HISTORY_LIMIT = 45;
 
     public record NickSession(
             UUID realUuid,
@@ -87,6 +93,7 @@ public class NickService {
     private final HttpClient httpClient;
 
     private final Map<UUID, NickSession> activeSessions = new ConcurrentHashMap<>();
+    private final Map<UUID, Deque<String>> recentNicksPerPlayer = new ConcurrentHashMap<>();
     private final Set<UUID> pendingToggles = ConcurrentHashMap.newKeySet();
     private final Map<String, MojangProfile> profileCache = new ConcurrentHashMap<>();
 
@@ -140,6 +147,7 @@ public class NickService {
     public void evict(UUID realUuid) {
         activeSessions.remove(realUuid);
         pendingToggles.remove(realUuid);
+        recentNicksPerPlayer.remove(realUuid);
     }
 
     public void toggleNickAsync(Player player) {
@@ -187,15 +195,7 @@ public class NickService {
 
                 // Falls der Wunschname kein existierender Mojang-Account ist, echten Skin aus Fallback-Pool laden
                 if (chosenProfile == null || chosenProfile.textures().isEmpty() || chosenProfile.signature().isEmpty()) {
-                    List<String> skinPool = new ArrayList<>(FALLBACK_SKIN_ACCOUNTS);
-                    Collections.shuffle(skinPool, ThreadLocalRandom.current());
-                    for (int i = 0; i < Math.min(skinPool.size(), 5); i++) {
-                        MojangProfile fallback = fetchMojangProfile(skinPool.get(i));
-                        if (fallback != null && !fallback.textures().isEmpty() && !fallback.signature().isEmpty()) {
-                            chosenProfile = fallback;
-                            break;
-                        }
-                    }
+                    chosenProfile = fetchRandomSkinFromPool(FALLBACK_SKIN_ACCOUNTS);
                 }
 
                 UUID nickUuid = chosenProfile != null
@@ -218,6 +218,7 @@ public class NickService {
                 );
 
                 activeSessions.put(uuid, session);
+                recordRecentNick(uuid, chosenName);
                 sendNickOnToBackend(player, session);
 
                 player.sendMessage(messages.parse(
@@ -253,60 +254,61 @@ public class NickService {
                 boolean wantRareCape = ThreadLocalRandom.current().nextInt(100) < config.getNickRareCapeChance();
                 String fakeRank = rollFakeRank();
 
-                List<String> primaryPool = wantRareCape ? config.getRareCapeNicknames() : config.getNicknames();
-                List<String> secondaryPool = wantRareCape ? config.getNicknames() : config.getRareCapeNicknames();
-
-                List<String> candidates = filterAvailableCandidates(primaryPool, player);
-                if (candidates.isEmpty()) {
-                    candidates = filterAvailableCandidates(secondaryPool, player);
-                    wantRareCape = !wantRareCape;
+                // Faire, komplett zufällige Namensauswahl aus dem großen Pool (mit Anti-Wiederholungs-Verlauf)
+                List<String> normalCandidates = filterAvailableCandidates(config.getNicknames(), player, true);
+                if (normalCandidates.isEmpty()) {
+                    // Falls alle Namen kürzlich genutzt wurden, Verlauf zurücksetzen
+                    recentNicksPerPlayer.remove(uuid);
+                    normalCandidates = filterAvailableCandidates(config.getNicknames(), player, false);
+                }
+                List<String> rareCandidates = filterAvailableCandidates(config.getRareCapeNicknames(), player, true);
+                if (rareCandidates.isEmpty()) {
+                    rareCandidates = filterAvailableCandidates(config.getRareCapeNicknames(), player, false);
                 }
 
-                if (candidates.isEmpty()) {
+                if (normalCandidates.isEmpty() && rareCandidates.isEmpty()) {
                     player.sendMessage(messages.parse(NICK_PREFIX + "<#FF6B6B>Es ist aktuell kein freier Nickname verfügbar."));
                     return;
                 }
 
-                Collections.shuffle(candidates, ThreadLocalRandom.current());
-
-                String chosenName = null;
+                String chosenName;
                 MojangProfile chosenProfile = null;
                 boolean gotRareCape = false;
 
-                // Zuerst versuchen, einen echten Mojang-Account direkt aus den Kandidaten zu laden
-                int maxDirectAttempts = Math.min(candidates.size(), 5);
-                for (int i = 0; i < maxDirectAttempts; i++) {
-                    String candidate = candidates.get(i);
-                    MojangProfile profile = fetchMojangProfile(candidate);
-                    if (profile != null && !profile.textures().isEmpty() && !profile.signature().isEmpty()) {
-                        chosenName = profile.exactName();
-                        chosenProfile = profile;
-                        gotRareCape = wantRareCape || profile.hasCape();
-                        break;
-                    }
-                }
+                // Bei Rare-Cape-Treffer: 35% direkt ein Rare-Cape-Accountname, 65% normaler zufälliger Name + Rare-Cape-Skin!
+                boolean useRareAccountName = wantRareCape && !rareCandidates.isEmpty()
+                        && (normalCandidates.isEmpty() || ThreadLocalRandom.current().nextInt(100) < 35);
 
-                // Fallback: sauberen Wunschnamen behalten + echten Skin von einem sauberen Minecraft-Account laden
-                if (chosenProfile == null) {
-                    chosenName = candidates.get(0);
-                    List<String> skinPool = new ArrayList<>(FALLBACK_SKIN_ACCOUNTS);
-                    Collections.shuffle(skinPool, ThreadLocalRandom.current());
-                    for (int i = 0; i < Math.min(skinPool.size(), 5); i++) {
-                        MojangProfile fallback = fetchMojangProfile(skinPool.get(i));
-                        if (fallback != null && !fallback.textures().isEmpty() && !fallback.signature().isEmpty()) {
-                            chosenProfile = fallback;
-                            gotRareCape = fallback.hasCape();
-                            break;
+                if (useRareAccountName) {
+                    chosenName = rareCandidates.get(ThreadLocalRandom.current().nextInt(rareCandidates.size()));
+                    chosenProfile = fetchMojangProfile(chosenName);
+                    if (chosenProfile != null && !chosenProfile.exactName().isEmpty()) {
+                        chosenName = chosenProfile.exactName();
+                    }
+                    gotRareCape = true;
+                } else {
+                    List<String> source = !normalCandidates.isEmpty() ? normalCandidates : rareCandidates;
+                    chosenName = source.get(ThreadLocalRandom.current().nextInt(source.size()));
+                    if (wantRareCape && !rareCandidates.isEmpty()) {
+                        // Zufälliger Name aus großem Pool + echtes seltenes Cape!
+                        chosenProfile = fetchRandomSkinFromPool(rareCandidates);
+                        gotRareCape = true;
+                    } else {
+                        // Zuerst echten Skin des gewählten Namens versuchen, sonst zufälligen echten Skin laden
+                        chosenProfile = fetchMojangProfile(chosenName);
+                        if (chosenProfile != null && !chosenProfile.exactName().isEmpty()) {
+                            chosenName = chosenProfile.exactName();
                         }
                     }
                 }
 
-                if (chosenName == null) {
-                    player.sendMessage(messages.parse(NICK_PREFIX + "<#FF6B6B>Konnte keinen Nickname laden. Bitte versuche es erneut."));
-                    return;
+                if (chosenProfile == null || chosenProfile.textures().isEmpty() || chosenProfile.signature().isEmpty()) {
+                    chosenProfile = fetchRandomSkinFromPool(FALLBACK_SKIN_ACCOUNTS);
                 }
 
-                UUID nickUuid = chosenProfile != null ? chosenProfile.uuid() : UUID.nameUUIDFromBytes(("Nick:" + chosenName).getBytes(StandardCharsets.UTF_8));
+                UUID nickUuid = chosenProfile != null
+                        ? chosenProfile.uuid()
+                        : UUID.nameUUIDFromBytes(("Nick:" + chosenName).getBytes(StandardCharsets.UTF_8));
                 String textures = chosenProfile != null ? chosenProfile.textures() : "";
                 String signature = chosenProfile != null ? chosenProfile.signature() : "";
 
@@ -318,11 +320,12 @@ public class NickService {
                         fakeRank,
                         textures,
                         signature,
-                        gotRareCape,
+                        gotRareCape || (chosenProfile != null && chosenProfile.hasCape()),
                         System.currentTimeMillis()
                 );
 
                 activeSessions.put(uuid, session);
+                recordRecentNick(uuid, chosenName);
                 sendNickOnToBackend(player, session);
 
                 player.sendMessage(messages.parse(
@@ -336,6 +339,33 @@ public class NickService {
                 pendingToggles.remove(uuid);
             }
         });
+    }
+
+    private MojangProfile fetchRandomSkinFromPool(List<String> pool) {
+        if (pool == null || pool.isEmpty()) {
+            return null;
+        }
+        List<String> shuffled = new ArrayList<>(pool);
+        Collections.shuffle(shuffled, ThreadLocalRandom.current());
+        for (int i = 0; i < Math.min(shuffled.size(), 6); i++) {
+            MojangProfile profile = fetchMojangProfile(shuffled.get(i));
+            if (profile != null && !profile.textures().isEmpty() && !profile.signature().isEmpty()) {
+                return profile;
+            }
+        }
+        return null;
+    }
+
+    private void recordRecentNick(UUID playerUuid, String nickName) {
+        Deque<String> history = recentNicksPerPlayer.computeIfAbsent(playerUuid, k -> new ArrayDeque<>());
+        synchronized (history) {
+            String lower = nickName.toLowerCase(Locale.ROOT);
+            history.remove(lower);
+            history.addLast(lower);
+            while (history.size() > RECENT_HISTORY_LIMIT) {
+                history.removeFirst();
+            }
+        }
     }
 
     public void unnickPlayer(Player player, boolean notify) {
@@ -402,7 +432,7 @@ public class NickService {
         return "default";
     }
 
-    private List<String> filterAvailableCandidates(List<String> pool, Player requester) {
+    private List<String> filterAvailableCandidates(List<String> pool, Player requester, boolean excludeRecent) {
         Set<String> blocked = new HashSet<>(config.getNickTeamBlacklist());
         blocked.add(requester.getUsername().toLowerCase(Locale.ROOT));
         for (Player online : server.getAllPlayers()) {
@@ -410,6 +440,14 @@ public class NickService {
         }
         for (NickSession active : activeSessions.values()) {
             blocked.add(active.nickName().toLowerCase(Locale.ROOT));
+        }
+        if (excludeRecent) {
+            Deque<String> recent = recentNicksPerPlayer.get(requester.getUniqueId());
+            if (recent != null) {
+                synchronized (recent) {
+                    blocked.addAll(recent);
+                }
+            }
         }
 
         List<String> valid = new ArrayList<>();
