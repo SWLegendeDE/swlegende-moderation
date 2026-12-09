@@ -272,6 +272,55 @@ public class ConfigManager {
         );
     }
 
+    // -------------------------------------------------------------------------
+    // Nick-System
+    // -------------------------------------------------------------------------
+
+    public boolean isNickEnabled() {
+        return getBoolean("nick.enabled", true);
+    }
+
+    public int getNickMonsterRankChance() {
+        return Math.max(0, Math.min(100, getInt("nick.monster-rank-chance", 12)));
+    }
+
+    public int getNickMonsterPlusRankChance() {
+        return Math.max(0, Math.min(100, getInt("nick.monster-plus-rank-chance", 6)));
+    }
+
+    public int getNickRareCapeChance() {
+        return Math.max(0, Math.min(100, getInt("nick.rare-cape-chance", 20)));
+    }
+
+    public Set<String> getNickTeamBlacklist() {
+        Set<String> out = new HashSet<>();
+        for (String name : getStringList("nick.team-blacklist", List.of("SWLegende", "SWLegendeLIVE", "cheatwrld", "peroonic"))) {
+            String trimmed = name == null ? "" : name.trim().toLowerCase(Locale.ROOT);
+            if (!trimmed.isEmpty()) {
+                out.add(trimmed);
+            }
+        }
+        return out;
+    }
+
+    public List<String> getNicknames() {
+        return getStringList("nick.nicknames", List.of(
+                "LukasPlaysMC", "JonasPvP", "FinnCraftHD", "MikaGaming", "LeonPlays",
+                "NoahBuildz", "EliasMC", "BenjiPvP", "TimonCraft", "JanikLP",
+                "MoritzMC", "FabianPlays", "NiklasHD", "TobiasCraft", "PascalMC",
+                "KilianPvP", "MarlonPlays", "JannisMC", "RobinCraft", "SvenPlays"
+        ));
+    }
+
+    public List<String> getRareCapeNicknames() {
+        return getStringList("nick.rare-cape-nicknames", List.of(
+                "slicedlime", "Xisuma", "Grian", "MumboJumbo", "CaptainSparklez",
+                "DanTDM", "Ph1LzA", "fruitberries", "Illumina", "Couriway",
+                "Feinberg", "Purpled", "Wallibear", "TapL", "Wisp",
+                "TimeDeo", "BastiGHG", "Paluten", "SparkofPhoenix", "CastCrafter"
+        ));
+    }
+
     public Map<String, String> getDiscordRankColors() {
         Object sectionObj = getPath("discord.rank-colors");
         Map<String, String> result = new HashMap<>();

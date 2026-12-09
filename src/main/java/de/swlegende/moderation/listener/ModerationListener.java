@@ -7,6 +7,7 @@ import com.velocitypowered.api.event.Subscribe;
 import com.velocitypowered.api.event.command.CommandExecuteEvent;
 import com.velocitypowered.api.event.connection.DisconnectEvent;
 import com.velocitypowered.api.event.connection.LoginEvent;
+import com.velocitypowered.api.event.connection.PluginMessageEvent;
 import com.velocitypowered.api.event.connection.PostLoginEvent;
 import com.velocitypowered.api.event.player.PlayerChatEvent;
 import com.velocitypowered.api.event.player.PlayerResourcePackStatusEvent;
@@ -14,18 +15,21 @@ import com.velocitypowered.api.event.player.ServerPostConnectEvent;
 import com.velocitypowered.api.network.ProtocolVersion;
 import com.velocitypowered.api.proxy.Player;
 import com.velocitypowered.api.proxy.ProxyServer;
+import com.velocitypowered.api.proxy.ServerConnection;
 import com.velocitypowered.api.proxy.player.ResourcePackInfo;
 import de.swlegende.moderation.config.ConfigManager;
 import de.swlegende.moderation.database.PunishmentRepository;
 import de.swlegende.moderation.model.Punishment;
 import de.swlegende.moderation.service.MessageService;
 import de.swlegende.moderation.service.ModerationService;
+import de.swlegende.moderation.service.NickService;
 import de.swlegende.moderation.service.NotifyService;
 import de.swlegende.moderation.service.PlayerStatsService;
 import de.swlegende.moderation.util.Permissions;
 import org.slf4j.Logger;
 
 import java.net.InetSocketAddress;
+import java.nio.charset.StandardCharsets;
 import java.sql.SQLException;
 import java.util.Locale;
 import java.util.Optional;
@@ -36,7 +40,7 @@ import java.util.concurrent.ExecutorService;
 
 /**
  * Velocity Event-Listener zur Durchsetzung von Bans beim Join, Mutes im Chat & bei Chat-Befehlen
- * sowie dem verpflichtenden Server-Resourcepack.
+ * sowie dem verpflichtenden Server-Resourcepack und Nick-Sync.
  */
 public class ModerationListener {
 
@@ -47,6 +51,7 @@ public class ModerationListener {
     private final MessageService messages;
     private final NotifyService notifyService;
     private final PlayerStatsService playerStatsService;
+    private final NickService nickService;
     private final ExecutorService executor;
     private final Logger logger;
     private final Set<UUID> packOfferedPlayers = ConcurrentHashMap.newKeySet();
@@ -59,6 +64,7 @@ public class ModerationListener {
             MessageService messages,
             NotifyService notifyService,
             PlayerStatsService playerStatsService,
+            NickService nickService,
             ExecutorService executor,
             Logger logger
     ) {
@@ -69,6 +75,7 @@ public class ModerationListener {
         this.messages = messages;
         this.notifyService = notifyService;
         this.playerStatsService = playerStatsService;
+        this.nickService = nickService;
         this.executor = executor;
         this.logger = logger;
     }
@@ -134,6 +141,7 @@ public class ModerationListener {
         moderationService.clearBuildMode(player.getUniqueId());
         moderationService.syncCurrentMuteStateToBackend(player);
         playerStatsService.onPlayerServerConnect(player);
+        nickService.syncNickStateToBackend(player);
 
         if (config.isResourcePackEnabled() && packOfferedPlayers.add(player.getUniqueId())) {
             String urlTemplate = config.getResourcePackUrlTemplate();
@@ -256,12 +264,32 @@ public class ModerationListener {
     }
 
     @Subscribe
+    public void onPluginMessage(PluginMessageEvent event) {
+        if (!ModerationService.MUTE_SYNC_CHANNEL.equals(event.getIdentifier())) {
+            return;
+        }
+        if (!(event.getSource() instanceof ServerConnection) || !(event.getTarget() instanceof Player player)) {
+            return;
+        }
+        String payload = new String(event.getData(), StandardCharsets.UTF_8).trim();
+        if ("NICK:TOGGLE".equals(payload)) {
+            event.setResult(PluginMessageEvent.ForwardResult.handled());
+            if (!Permissions.canUseNick(player)) {
+                player.sendMessage(messages.noPermission());
+                return;
+            }
+            nickService.toggleNickAsync(player);
+        }
+    }
+
+    @Subscribe
     public void onDisconnect(DisconnectEvent event) {
         UUID uuid = event.getPlayer().getUniqueId();
         packOfferedPlayers.remove(uuid);
         playerStatsService.onPlayerDisconnect(event.getPlayer());
         moderationService.evictPlayer(uuid);
         notifyService.evict(uuid);
+        nickService.evict(uuid);
     }
 
     private static String extractIp(InetSocketAddress address) {

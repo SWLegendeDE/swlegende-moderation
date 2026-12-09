@@ -19,6 +19,7 @@ import de.swlegende.moderation.listener.LuckPermsRankLogListener;
 import de.swlegende.moderation.listener.ModerationListener;
 import de.swlegende.moderation.service.MessageService;
 import de.swlegende.moderation.service.ModerationService;
+import de.swlegende.moderation.service.NickService;
 import de.swlegende.moderation.service.NotifyService;
 import de.swlegende.moderation.service.PlayerResolver;
 import de.swlegende.moderation.service.PlayerStatsService;
@@ -58,6 +59,7 @@ public class ModerationPlugin {
     private DiscordBotService discordBotService;
     private ModerationService moderationService;
     private PlayerStatsService playerStatsService;
+    private NickService nickService;
     private LuckPermsRankLogListener rankLogListener;
     private WebActionPoller webActionPoller;
 
@@ -96,13 +98,14 @@ public class ModerationPlugin {
             this.playerStatsService = new PlayerStatsService(
                     server, repository, playerResolver, messageService, executor, logger
             );
+            this.nickService = new NickService(server, configManager, messageService, executor, logger);
 
             // Plugin-Messaging-Channel für Backend-Mute-Sync registrieren (MC 1.19.1+ Signed Chat)
             server.getChannelRegistrar().register(ModerationService.MUTE_SYNC_CHANNEL);
 
             // Event-Listener registrieren
             server.getEventManager().register(this, new ModerationListener(
-                    server, configManager, repository, moderationService, messageService, notifyService, playerStatsService, executor, logger
+                    server, configManager, repository, moderationService, messageService, notifyService, playerStatsService, nickService, executor, logger
             ));
 
             // LuckPerms Rang-Log-Listener registrieren
@@ -171,6 +174,18 @@ public class ModerationPlugin {
                 new ScoreboardCommand(server, playerStatsService, messageService)
         );
         cm.register(
+                cm.metaBuilder("nick").plugin(this).build(),
+                new NickCommand(nickService, messageService)
+        );
+        cm.register(
+                cm.metaBuilder("unnick").aliases("unick").plugin(this).build(),
+                new UnnickCommand(nickService, messageService)
+        );
+        cm.register(
+                cm.metaBuilder("realname").aliases("rn", "nickinfo").plugin(this).build(),
+                new RealnameCommand(nickService, messageService)
+        );
+        cm.register(
                 cm.metaBuilder("playtime").aliases("spielzeit", "pt").plugin(this).build(),
                 new PlaytimeCommand(server, playerStatsService)
         );
@@ -218,6 +233,9 @@ public class ModerationPlugin {
                 configManager.load();
                 discordBotService.reload();
                 moderationService.refreshActiveNameCachesAsync();
+                if (nickService != null) {
+                    server.getAllPlayers().forEach(nickService::syncNickStateToBackend);
+                }
                 requester.sendMessage(messageService.success(
                         "Konfiguration erfolgreich neu geladen! (Discord-Bot: " + discordBotService.getStatusMessage() + ")"
                 ));

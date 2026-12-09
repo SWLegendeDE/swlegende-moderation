@@ -286,3 +286,109 @@ resource-pack:
   pack-uuid: "574c6567-656e-4465-8001-000000000002"
   prompt: "<gradient:#00E676:#00BCD4><bold>SWLegende.de</bold></gradient>\n<gray>Bitte akzeptiere das offizielle <yellow>Server-Texturepack<gray> (<#FF6B6B>Pflicht<gray>)."
 
+# ==============================================================================
+#                                 Nick-System
+# ==============================================================================
+# Permissions:
+#   swlegende.nick.use      - /nick, /unnick (/unick) und Hotbar-Slot 8 Item
+#   swlegende.nick.realname - /realname <Nickname> (zeigt den echten Spieler)
+#   swlegende.nick.*        - Vollzugriff auf das Nick-System
+# ==============================================================================
+nick:
+  enabled: true
+  # Geringe Chance (in Prozent) auf einen Fake-Rang (NUR Monster oder Monster+):
+  # Summe sollte unter 100 bleiben; der Rest ist normaler Spieler ohne Rang.
+  monster-rank-chance: 12
+  monster-plus-rank-chance: 6
+  # Chance (in Prozent), einen Nickname mit seltenem Cape (z.B. MCE / MineCon / Migrator / Vanilla / Cherry / 15th Anniversary) zu erhalten:
+  rare-cape-chance: 20
+
+  # Teammitglieder, die NIEMALS als Nickname ausgewählt werden dürfen (Groß-/Kleinschreibung egal)
+  team-blacklist:
+    - "SWLegende"
+    - "SWLegendeLIVE"
+    - "cheatwrld"
+    - "peroonic"
+
+  # Saubere, realistische Minecraft-Nicknames (keine beleidigenden/hasserfüllten Namen)
+  nicknames:
+    - "LukasPlaysMC"
+    - "JonasPvP"
+    - "FinnCraftHD"
+    - "MikaGaming"
+    - "LeonPlays"
+    - "NoahBuildz"
+    - "EliasMC"
+    - "BenjiPvP"
+    - "TimonCraft"
+    - "JanikLP"
+    - "MoritzMC"
+    - "FabianPlays"
+    - "NiklasHD"
+    - "TobiasCraft"
+    - "PascalMC"
+    - "KilianPvP"
+    - "MarlonPlays"
+    - "JannisMC"
+    - "RobinCraft"
+    - "SvenPlays"
+    - "NilsGaming"
+    - "HenrikMC"
+    - "LasseCraft"
+    - "LinusPvP"
+    - "BenniMC"
+    - "TimoPlays"
+    - "FlorianMC"
+    - "JulianCraft"
+    - "MatteoPvP"
+    - "EmilPlays"
+    - "OskarMC"
+    - "AntonCraft"
+    - "ValentinMC"
+    - "LennartPvP"
+    - "KlaraPlays"
+    - "HannahMC"
+    - "LeaCraft"
+    - "MiaGaming"
+    - "EmmaPlaysMC"
+    - "SofieCraft"
+    - "LinaPvP"
+    - "SkyWalkerMC"
+    - "PixelFuchs"
+    - "BergKrieger"
+    - "NachtFalke"
+    - "EisDrache"
+    - "SturmWolf"
+    - "WaldLaeufer"
+    - "KometenJaeger"
+    - "NebelRitter"
+    - "SilberPfeil"
+    - "DonnerFalke"
+    - "SternenLicht"
+    - "FrostKlinge"
+    - "BlauFlamme"
+
+  # Verifizierte saubere Minecraft-Accounts mit aktiven seltenen Capes (Mojang / MineCon / MCE / Vanilla / Migrator / Anniversary)
+  rare-cape-nicknames:
+    - "slicedlime"
+    - "Dinnerbone"
+    - "Grumm"
+    - "Marc"
+    - "Searge"
+    - "C418"
+    - "Xisuma"
+    - "Grian"
+    - "CaptainSparklez"
+    - "DanTDM"
+    - "Ph1LzA"
+    - "Ranboo"
+    - "Illumina"
+    - "Couriway"
+    - "TapL"
+    - "TimeDeo"
+    - "Refraction"
+    - "SparkofPhoenix"
+    - "maudado"
+    - "Zombey"
+
+
