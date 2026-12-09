@@ -21,6 +21,7 @@ import de.swlegende.moderation.service.MessageService;
 import de.swlegende.moderation.service.ModerationService;
 import de.swlegende.moderation.service.NickService;
 import de.swlegende.moderation.service.NotifyService;
+import de.swlegende.moderation.service.PermissionsExportService;
 import de.swlegende.moderation.service.PlayerResolver;
 import de.swlegende.moderation.service.PlayerStatsService;
 import de.swlegende.moderation.service.WebActionPoller;
@@ -60,6 +61,7 @@ public class ModerationPlugin {
     private ModerationService moderationService;
     private PlayerStatsService playerStatsService;
     private NickService nickService;
+    private PermissionsExportService permissionsExportService;
     private LuckPermsRankLogListener rankLogListener;
     private WebActionPoller webActionPoller;
 
@@ -99,6 +101,7 @@ public class ModerationPlugin {
                     server, repository, playerResolver, messageService, executor, logger
             );
             this.nickService = new NickService(server, configManager, messageService, executor, logger);
+            this.permissionsExportService = new PermissionsExportService(server, dataDirectory, logger);
 
             // Plugin-Messaging-Channel für Backend-Mute-Sync registrieren (MC 1.19.1+ Signed Chat)
             server.getChannelRegistrar().register(ModerationService.MUTE_SYNC_CHANNEL);
@@ -124,8 +127,9 @@ public class ModerationPlugin {
             // Commands registrieren
             registerCommands();
 
-            // Aktive Namen für Tab-Completion & Discord-Bot asynchron starten
+            // Aktive Namen für Tab-Completion, Permissions-Datei & Discord-Bot asynchron starten
             moderationService.refreshActiveNameCachesAsync();
+            executor.execute(() -> permissionsExportService.exportNow());
             executor.execute(() -> discordBotService.start());
 
             logger.info("SWLegende Moderation Plugin erfolgreich aktiviert!");
@@ -235,6 +239,9 @@ public class ModerationPlugin {
                 moderationService.refreshActiveNameCachesAsync();
                 if (nickService != null) {
                     server.getAllPlayers().forEach(nickService::syncNickStateToBackend);
+                }
+                if (permissionsExportService != null) {
+                    permissionsExportService.exportNow();
                 }
                 requester.sendMessage(messageService.success(
                         "Konfiguration erfolgreich neu geladen! (Discord-Bot: " + discordBotService.getStatusMessage() + ")"
