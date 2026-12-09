@@ -219,6 +219,11 @@ public class ModerationService {
             return;
         }
 
+        if (actor instanceof Player actorPlayer && isTargetHigherRank(actorPlayer.getUniqueId(), target.getUniqueId())) {
+            actor.sendMessage(messages.error("Du kannst " + target.getUsername() + " nicht kicken, da dieser Spieler einen höheren Rang hat als du."));
+            return;
+        }
+
         if (Permissions.has(target, Permissions.KICK_BYPASS) && !Permissions.has(actor, Permissions.KICK_BYPASS_OVERRIDE)) {
             actor.sendMessage(messages.error("Der Spieler " + target.getUsername() + " ist gegen Kicks geschützt."));
             return;
@@ -259,6 +264,13 @@ public class ModerationService {
         // Selbststrafe verhindern (außer Konsole)
         if (actorUuid != null && actorUuid.equals(target.uuid())) {
             actor.sendMessage(messages.error("Du kannst dich nicht selbst bestrafen."));
+            return;
+        }
+
+        // LuckPerms Rang-Hierarchie prüfen (funktioniert für Online- & Offline-Spieler)
+        if (actorUuid != null && isTargetHigherRank(actorUuid, target.uuid())) {
+            String actionLabel = type == PunishmentType.BAN ? "bannen" : "muten";
+            actor.sendMessage(messages.error("Du kannst " + target.username() + " nicht " + actionLabel + ", da dieser Spieler einen höheren Rang hat als du."));
             return;
         }
 
@@ -583,5 +595,67 @@ public class ModerationService {
             return repository.findActivePunishment(resolved.get().uuid(), type, now);
         }
         return Optional.empty();
+    }
+
+    /**
+     * Prüft über LuckPerms, ob das Ziel eine höhere Gruppe (höheres Weight) als der Ausführende hat.
+     * Funktioniert zuverlässig für Online- und Offline-Spieler.
+     */
+    private boolean isTargetHigherRank(UUID actorUuid, UUID targetUuid) {
+        try {
+            net.luckperms.api.LuckPerms lp = net.luckperms.api.LuckPermsProvider.get();
+            int actorWeight = resolveLuckPermsWeight(lp, actorUuid);
+            int targetWeight = resolveLuckPermsWeight(lp, targetUuid);
+            return targetWeight > actorWeight;
+        } catch (IllegalStateException | NoClassDefFoundError ex) {
+            return false;
+        } catch (Exception ex) {
+            logger.warn("Fehler bei LuckPerms Rang-Hierarchie-Prüfung ({} -> {}): {}", actorUuid, targetUuid, ex.getMessage());
+            return false;
+        }
+    }
+
+    private int resolveLuckPermsWeight(net.luckperms.api.LuckPerms lp, UUID uuid) {
+        net.luckperms.api.model.user.User user = lp.getUserManager().getUser(uuid);
+        if (user == null) {
+            user = lp.getUserManager().loadUser(uuid).join();
+        }
+        if (user == null) {
+            return 0;
+        }
+
+        int maxWeight = 0;
+        String primaryName = user.getPrimaryGroup();
+        if (primaryName != null) {
+            net.luckperms.api.model.group.Group primary = lp.getGroupManager().getGroup(primaryName);
+            maxWeight = Math.max(maxWeight, extractGroupWeight(primaryName, primary));
+        }
+
+        for (net.luckperms.api.model.group.Group inherited : user.getInheritedGroups(user.getQueryOptions())) {
+            maxWeight = Math.max(maxWeight, extractGroupWeight(inherited.getName(), inherited));
+        }
+        return maxWeight;
+    }
+
+    private static int extractGroupWeight(String groupName, net.luckperms.api.model.group.Group group) {
+        if (group != null && group.getWeight().isPresent()) {
+            return group.getWeight().getAsInt();
+        }
+        if (groupName == null) {
+            return 0;
+        }
+        return switch (groupName.toLowerCase(Locale.ROOT)) {
+            case "owner" -> 100;
+            case "administrator", "admin" -> 99;
+            case "seniordeveloper", "developer", "dev" -> 98;
+            case "seniormoderator", "srmod" -> 97;
+            case "moderator", "mod" -> 96;
+            case "seniorcontent", "content" -> 95;
+            case "supporter", "builder", "famous" -> 94;
+            case "media", "creator" -> 93;
+            case "monster+", "monsterplus" -> 92;
+            case "monster" -> 91;
+            default -> 0;
+        };
     }
 }
