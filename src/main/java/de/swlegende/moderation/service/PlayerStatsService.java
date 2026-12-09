@@ -174,6 +174,10 @@ public class PlayerStatsService {
         }
     }
 
+    public void syncNowAsync() {
+        executor.execute(this::syncAllOnline);
+    }
+
     private void syncAllOnline() {
         for (Player player : server.getAllPlayers()) {
             UUID uuid = player.getUniqueId();

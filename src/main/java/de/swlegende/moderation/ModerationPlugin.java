@@ -167,6 +167,10 @@ public class ModerationPlugin {
                 new BananenCommand(server, playerStatsService, messageService)
         );
         cm.register(
+                cm.metaBuilder("scoreboard").aliases("sb", "swscoreboard").plugin(this).build(),
+                new ScoreboardCommand(server, playerStatsService, messageService)
+        );
+        cm.register(
                 cm.metaBuilder("verify").aliases("link", "ea").plugin(this).build(),
                 new VerifyCommand(configManager, repository, messageService, executor, logger)
         );

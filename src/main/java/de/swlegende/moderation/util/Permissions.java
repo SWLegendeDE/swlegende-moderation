@@ -53,6 +53,8 @@ public final class Permissions {
     public static final String BANANEN_ADD = "swlegende.bananen.add";
     public static final String BANANEN_REMOVE = "swlegende.bananen.remove";
     public static final String BANANEN_ALL = "swlegende.bananen.*";
+    public static final String SCOREBOARD_RELOAD = "swlegende.scoreboard.reload";
+    public static final String SCOREBOARD_ALL = "swlegende.scoreboard.*";
     public static final String ADMIN = "moderation.admin";
     public static final String RELOAD = "moderation.reload";
 
@@ -138,6 +140,10 @@ public final class Permissions {
         return checkWithParents(source, BUILD_OTHERS, MOD_BUILD_OTHERS, ALL);
     }
 
+    public static boolean canReloadScoreboard(CommandSource source) {
+        return checkWithParents(source, SCOREBOARD_RELOAD, SCOREBOARD_ALL, ADMIN, ALL);
+    }
+
     private static boolean checkWithParents(CommandSource source, String specific, String... parents) {
         Tristate specificState = source.getPermissionValue(specific);
         if (specificState == Tristate.FALSE) {
@@ -187,6 +193,7 @@ public final class Permissions {
                 "swlegende.bananen.add - Bananen geben (/bananen add <Spieler> <Anzahl>)",
                 "swlegende.bananen.remove - Bananen entfernen (/bananen remove <Spieler> <Anzahl>)",
                 "swlegende.bananen.* - Vollzugriff auf Bananen-Verwaltung",
+                "swlegende.scoreboard.reload - Scoreboard live neu laden (/scoreboard reload)",
                 "moderation.admin - Zugriff auf /moderation status & permissions",
                 "moderation.reload - Konfiguration & Discord-Bot neu laden (/moderation reload)"
         );
