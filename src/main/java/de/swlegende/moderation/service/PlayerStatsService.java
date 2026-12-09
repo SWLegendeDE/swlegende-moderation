@@ -396,7 +396,7 @@ public class PlayerStatsService {
             }
 
             String groupName = "default";
-            String expirySuffix = "";
+            String expiresDisplay = "<green>Lifetime";
             try {
                 LuckPerms lp = LuckPermsProvider.get();
                 User user = lp.getUserManager().getUser(target.uuid());
@@ -430,9 +430,8 @@ public class PlayerStatsService {
                                 && inh.getExpiry() != null) {
                             long remMillis = inh.getExpiry().toEpochMilli() - System.currentTimeMillis();
                             if (remMillis > 0L) {
-                                expirySuffix = " <dark_gray>(<gray>Restzeit: <yellow>"
-                                        + de.swlegende.moderation.util.DurationUtil.formatDuration(remMillis)
-                                        + "<dark_gray>)";
+                                expiresDisplay = "<yellow>"
+                                        + de.swlegende.moderation.util.DurationUtil.formatDuration(remMillis);
                             }
                             break;
                         }
@@ -445,14 +444,17 @@ public class PlayerStatsService {
             String rankDisplay = formatRankDisplay(groupName);
             if (self) {
                 source.sendMessage(messages.parse(
-                        BRAND_PREFIX + "<gray>Dein aktueller Rang: " + rankDisplay + expirySuffix
+                        BRAND_PREFIX + "<gray>Dein aktueller Rang: " + rankDisplay
                 ));
             } else {
                 source.sendMessage(messages.parse(
                         BRAND_PREFIX + "<gray>Aktueller Rang von <aqua>" + MessageService.escapeMiniMessage(target.username())
-                                + "<gray>: " + rankDisplay + expirySuffix
+                                + "<gray>: " + rankDisplay
                 ));
             }
+            source.sendMessage(messages.parse(
+                    BRAND_PREFIX + "<gray>Läuft ab: " + expiresDisplay
+            ));
         });
     }
 
