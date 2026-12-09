@@ -322,4 +322,173 @@ public class PlayerStatsService {
     private static String formatNumber(long n) {
         return NumberFormat.getIntegerInstance(Locale.GERMANY).format(n);
     }
+
+    // -------------------------------------------------------------------------
+    // /playtime & /rang Befehle
+    // -------------------------------------------------------------------------
+
+    public void showPlaytimeAsync(CommandSource source, String targetInput) {
+        executor.execute(() -> {
+            try {
+                PlayerProfile target;
+                boolean self;
+                if (targetInput == null || targetInput.isBlank()) {
+                    if (!(source instanceof Player p)) {
+                        source.sendMessage(messages.error("Verwendung: /playtime <Spieler>"));
+                        return;
+                    }
+                    target = new PlayerProfile(p.getUniqueId(), p.getUsername());
+                    self = true;
+                } else {
+                    Optional<PlayerProfile> resolved = playerResolver.resolve(targetInput);
+                    if (resolved.isEmpty()) {
+                        source.sendMessage(messages.error("Spieler '" + targetInput + "' wurde nicht gefunden."));
+                        return;
+                    }
+                    target = resolved.get();
+                    self = (source instanceof Player p && p.getUniqueId().equals(target.uuid()));
+                }
+
+                long totalSeconds;
+                if (server.getPlayer(target.uuid()).isPresent() && lastFlushMillis.containsKey(target.uuid())) {
+                    totalSeconds = getCurrentPlaytimeSeconds(target.uuid());
+                } else {
+                    totalSeconds = repository.getOrCreatePlayerStats(target.uuid(), target.username()).playtimeSeconds();
+                }
+
+                String formatted = formatPlaytimeReadable(totalSeconds);
+                if (self) {
+                    source.sendMessage(messages.parse(
+                            BRAND_PREFIX + "<gray>Deine Spielzeit beträgt <gradient:#00FF2A:#008018><bold>" + formatted + "</bold></gradient><gray>."
+                    ));
+                } else {
+                    source.sendMessage(messages.parse(
+                            BRAND_PREFIX + "<gray>Spielzeit von <aqua>" + MessageService.escapeMiniMessage(target.username())
+                                    + "<gray>: <gradient:#00FF2A:#008018><bold>" + formatted + "</bold></gradient>"
+                    ));
+                }
+            } catch (SQLException ex) {
+                logger.error("Fehler beim Abrufen der Spielzeit", ex);
+                source.sendMessage(messages.error("Datenbankfehler beim Abrufen der Spielzeit."));
+            }
+        });
+    }
+
+    public void showRankAsync(CommandSource source, String targetInput) {
+        executor.execute(() -> {
+            PlayerProfile target;
+            boolean self;
+            if (targetInput == null || targetInput.isBlank()) {
+                if (!(source instanceof Player p)) {
+                    source.sendMessage(messages.error("Verwendung: /rang <Spieler>"));
+                    return;
+                }
+                target = new PlayerProfile(p.getUniqueId(), p.getUsername());
+                self = true;
+            } else {
+                Optional<PlayerProfile> resolved = playerResolver.resolve(targetInput);
+                if (resolved.isEmpty()) {
+                    source.sendMessage(messages.error("Spieler '" + targetInput + "' wurde nicht gefunden."));
+                    return;
+                }
+                target = resolved.get();
+                self = (source instanceof Player p && p.getUniqueId().equals(target.uuid()));
+            }
+
+            String groupName = "default";
+            String expirySuffix = "";
+            try {
+                LuckPerms lp = LuckPermsProvider.get();
+                User user = lp.getUserManager().getUser(target.uuid());
+                if (user == null) {
+                    user = lp.getUserManager().loadUser(target.uuid()).join();
+                }
+                if (user != null) {
+                    Collection<Group> groups = user.getInheritedGroups(user.getQueryOptions());
+                    Group highest = null;
+                    int highestWeight = Integer.MIN_VALUE;
+                    for (Group g : groups) {
+                        int w = g.getWeight().orElse(0);
+                        if (highest == null || w > highestWeight) {
+                            highest = g;
+                            highestWeight = w;
+                        }
+                    }
+                    if (highest != null && highest.getName() != null && !highest.getName().isBlank()) {
+                        groupName = highest.getName().toLowerCase(Locale.ROOT);
+                    } else if (user.getPrimaryGroup() != null && !user.getPrimaryGroup().isBlank()) {
+                        groupName = user.getPrimaryGroup().toLowerCase(Locale.ROOT);
+                    }
+
+                    // Prüfen, ob der aktuelle höchste Rang temporär ist
+                    final String finalGroup = groupName;
+                    for (net.luckperms.api.node.Node node : user.getNodes()) {
+                        if (node instanceof net.luckperms.api.node.types.InheritanceNode inh
+                                && inh.getGroupName().equalsIgnoreCase(finalGroup)
+                                && inh.hasExpiry()
+                                && !inh.hasExpired()
+                                && inh.getExpiry() != null) {
+                            long remMillis = inh.getExpiry().toEpochMilli() - System.currentTimeMillis();
+                            if (remMillis > 0L) {
+                                expirySuffix = " <dark_gray>(<gray>Restzeit: <yellow>"
+                                        + de.swlegende.moderation.util.DurationUtil.formatDuration(remMillis)
+                                        + "<dark_gray>)";
+                            }
+                            break;
+                        }
+                    }
+                }
+            } catch (Throwable ex) {
+                logger.debug("Konnte LuckPerms-Rang für {} nicht laden: {}", target.username(), ex.getMessage());
+            }
+
+            String rankDisplay = formatRankDisplay(groupName);
+            if (self) {
+                source.sendMessage(messages.parse(
+                        BRAND_PREFIX + "<gray>Dein aktueller Rang: " + rankDisplay + expirySuffix
+                ));
+            } else {
+                source.sendMessage(messages.parse(
+                        BRAND_PREFIX + "<gray>Aktueller Rang von <aqua>" + MessageService.escapeMiniMessage(target.username())
+                                + "<gray>: " + rankDisplay + expirySuffix
+                ));
+            }
+        });
+    }
+
+    private static String formatRankDisplay(String group) {
+        String key = (group == null || group.isBlank()) ? "default" : group.toLowerCase(Locale.ROOT);
+        return switch (key) {
+            case "administrator" -> "<gradient:#880000:#ff3838><bold>Administrator</bold></gradient>";
+            case "seniordeveloper" -> "<gradient:#00c6ff:#0072ff><bold>Senior Developer</bold></gradient>";
+            case "seniormoderator" -> "<gradient:#f93434:#c11a1a><bold>Senior Moderator</bold></gradient>";
+            case "seniorcontent" -> "<gradient:#ff2e9d:#ff8fd1><bold>Senior Content</bold></gradient>";
+            case "developer" -> "<gradient:#00c6ff:#0072ff><bold>Developer</bold></gradient>";
+            case "moderator" -> "<gradient:#f93434:#c11a1a><bold>Moderator</bold></gradient>";
+            case "supporter" -> "<#55FF55><bold>Supporter</bold>";
+            case "builder" -> "<#FFAA00><bold>Builder</bold>";
+            case "creator" -> "<#AA55FF><bold>Creator</bold>";
+            case "default" -> "<#AAAAAA>Kein Rang";
+            default -> "<yellow>" + MessageService.escapeMiniMessage(
+                    Character.toUpperCase(key.charAt(0)) + key.substring(1)
+            );
+        };
+    }
+
+    private static String formatPlaytimeReadable(long totalSeconds) {
+        long days = totalSeconds / 86400L;
+        long hours = (totalSeconds % 86400L) / 3600L;
+        long minutes = (totalSeconds % 3600L) / 60L;
+        long seconds = totalSeconds % 60L;
+        if (days > 0) {
+            return days + "d " + hours + "h " + minutes + "m";
+        }
+        if (hours > 0) {
+            return hours + "h " + minutes + "m";
+        }
+        if (minutes > 0) {
+            return minutes + "m " + seconds + "s";
+        }
+        return seconds + "s";
+    }
 }

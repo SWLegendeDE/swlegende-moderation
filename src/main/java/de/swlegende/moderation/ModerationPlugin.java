@@ -171,6 +171,26 @@ public class ModerationPlugin {
                 new ScoreboardCommand(server, playerStatsService, messageService)
         );
         cm.register(
+                cm.metaBuilder("playtime").aliases("spielzeit", "pt").plugin(this).build(),
+                new PlaytimeCommand(server, playerStatsService)
+        );
+        cm.register(
+                cm.metaBuilder("rang").aliases("rank").plugin(this).build(),
+                new RangCommand(server, playerStatsService)
+        );
+        cm.register(
+                cm.metaBuilder("discord").aliases("dc").plugin(this).build(),
+                new DiscordCommand(messageService)
+        );
+        cm.register(
+                cm.metaBuilder("ping").plugin(this).build(),
+                new PingCommand(server, messageService)
+        );
+        cm.register(
+                cm.metaBuilder("namemc").aliases("nmc").plugin(this).build(),
+                new NameMcCommand(server, messageService)
+        );
+        cm.register(
                 cm.metaBuilder("verify").aliases("link", "ea").plugin(this).build(),
                 new VerifyCommand(configManager, repository, messageService, executor, logger)
         );
