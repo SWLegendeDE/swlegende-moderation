@@ -154,6 +154,85 @@ public class NickService {
         }
     }
 
+    public void nickPlayerCustomAsync(Player player, String requestedName) {
+        if (!config.isNickEnabled()) {
+            player.sendMessage(messages.parse(NICK_PREFIX + "<#FF6B6B>Das Nick-System ist aktuell deaktiviert."));
+            return;
+        }
+        String trimmed = requestedName == null ? "" : requestedName.trim();
+        if (!VALID_MC_NAME.matcher(trimmed).matches()) {
+            player.sendMessage(messages.parse(
+                    NICK_PREFIX + "<#FF6B6B>Ungültiger Nickname! Erlaubt sind <yellow>3-16 Zeichen <gray>(Buchstaben, Zahlen, _)."
+            ));
+            return;
+        }
+
+        UUID uuid = player.getUniqueId();
+        if (!pendingToggles.add(uuid)) {
+            player.sendMessage(messages.parse(NICK_PREFIX + "<gray>Dein Nick wird bereits geladen, bitte kurz warten..."));
+            return;
+        }
+
+        executor.execute(() -> {
+            try {
+                if (!player.isActive()) {
+                    return;
+                }
+
+                String fakeRank = rollFakeRank();
+                MojangProfile chosenProfile = fetchMojangProfile(trimmed);
+                String chosenName = (chosenProfile != null && !chosenProfile.exactName().isEmpty())
+                        ? chosenProfile.exactName()
+                        : trimmed;
+
+                // Falls der Wunschname kein existierender Mojang-Account ist, echten Skin aus Fallback-Pool laden
+                if (chosenProfile == null || chosenProfile.textures().isEmpty() || chosenProfile.signature().isEmpty()) {
+                    List<String> skinPool = new ArrayList<>(FALLBACK_SKIN_ACCOUNTS);
+                    Collections.shuffle(skinPool, ThreadLocalRandom.current());
+                    for (int i = 0; i < Math.min(skinPool.size(), 5); i++) {
+                        MojangProfile fallback = fetchMojangProfile(skinPool.get(i));
+                        if (fallback != null && !fallback.textures().isEmpty() && !fallback.signature().isEmpty()) {
+                            chosenProfile = fallback;
+                            break;
+                        }
+                    }
+                }
+
+                UUID nickUuid = chosenProfile != null
+                        ? chosenProfile.uuid()
+                        : UUID.nameUUIDFromBytes(("Nick:" + chosenName).getBytes(StandardCharsets.UTF_8));
+                String textures = chosenProfile != null ? chosenProfile.textures() : "";
+                String signature = chosenProfile != null ? chosenProfile.signature() : "";
+                boolean hasCape = chosenProfile != null && chosenProfile.hasCape();
+
+                NickSession session = new NickSession(
+                        uuid,
+                        player.getUsername(),
+                        chosenName,
+                        nickUuid,
+                        fakeRank,
+                        textures,
+                        signature,
+                        hasCape,
+                        System.currentTimeMillis()
+                );
+
+                activeSessions.put(uuid, session);
+                sendNickOnToBackend(player, session);
+
+                player.sendMessage(messages.parse(
+                        NICK_PREFIX + "<gray>Du bist nun genickt als " + session.coloredNick()
+                                + " <dark_gray>[" + session.displayRank() + "<dark_gray>]"
+                ));
+            } catch (Exception ex) {
+                logger.error("Fehler beim Custom-Nicken von {} als {}", player.getUsername(), trimmed, ex);
+                player.sendMessage(messages.parse(NICK_PREFIX + "<#FF6B6B>Fehler beim Aktivieren des Nick-Modus."));
+            } finally {
+                pendingToggles.remove(uuid);
+            }
+        });
+    }
+
     public void nickPlayerAsync(Player player) {
         if (!config.isNickEnabled()) {
             player.sendMessage(messages.parse(NICK_PREFIX + "<#FF6B6B>Das Nick-System ist aktuell deaktiviert."));

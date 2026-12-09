@@ -28,6 +28,15 @@ public class NickCommand implements SimpleCommand {
             invocation.source().sendMessage(messages.error("Dieser Befehl kann nur von Spielern ausgeführt werden."));
             return;
         }
+        String[] args = invocation.arguments();
+        if (args.length >= 1 && !args[0].isBlank()) {
+            if (!Permissions.canUseCustomNick(player)) {
+                player.sendMessage(messages.noPermission());
+                return;
+            }
+            nickService.nickPlayerCustomAsync(player, args[0].trim());
+            return;
+        }
         if (!Permissions.canUseNick(player)) {
             player.sendMessage(messages.noPermission());
             return;
@@ -42,6 +51,6 @@ public class NickCommand implements SimpleCommand {
 
     @Override
     public boolean hasPermission(Invocation invocation) {
-        return Permissions.canUseNick(invocation.source());
+        return Permissions.canUseNick(invocation.source()) || Permissions.canUseCustomNick(invocation.source());
     }
 }

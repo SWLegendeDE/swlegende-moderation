@@ -56,6 +56,7 @@ public final class Permissions {
     public static final String SCOREBOARD_RELOAD = "swlegende.scoreboard.reload";
     public static final String SCOREBOARD_ALL = "swlegende.scoreboard.*";
     public static final String NICK_USE = "swlegende.nick.use";
+    public static final String NICK_CUSTOM = "swlegende.nick.custom";
     public static final String NICK_REALNAME = "swlegende.nick.realname";
     public static final String NICK_ALL = "swlegende.nick.*";
     public static final String ADMIN = "moderation.admin";
@@ -151,6 +152,10 @@ public final class Permissions {
         return checkWithParents(source, NICK_USE, NICK_ALL, ALL);
     }
 
+    public static boolean canUseCustomNick(CommandSource source) {
+        return checkWithParents(source, NICK_CUSTOM, NICK_ALL, ALL);
+    }
+
     public static boolean canUseRealname(CommandSource source) {
         return checkWithParents(source, NICK_REALNAME, NICK_ALL, ADMIN, ALL);
     }
@@ -205,7 +210,8 @@ public final class Permissions {
                 "swlegende.bananen.remove - Bananen entfernen (/bananen remove <Spieler> <Anzahl>)",
                 "swlegende.bananen.* - Vollzugriff auf Bananen-Verwaltung",
                 "swlegende.scoreboard.reload - Scoreboard live neu laden (/scoreboard reload)",
-                "swlegende.nick.use - Nick-System nutzen (/nick, /unnick, Hotbar-Slot 8)",
+                "swlegende.nick.use - Nick-System nutzen (/nick, /unnick, Hotbar-Slot 7)",
+                "swlegende.nick.custom - Freien Wunsch-Nickname wählen (/nick <Name>)",
                 "swlegende.nick.realname - Echten Spielernamen hinter Nick anzeigen (/realname <Nick>)",
                 "swlegende.nick.* - Vollzugriff auf das Nick-System",
                 "moderation.admin - Zugriff auf /moderation status & permissions",
