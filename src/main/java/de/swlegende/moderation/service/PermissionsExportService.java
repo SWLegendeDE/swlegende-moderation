@@ -134,8 +134,157 @@ public final class PermissionsExportService {
 
             Files.writeString(outFile, sb.toString(), StandardCharsets.UTF_8);
             logger.info("Permissions-Übersicht aktualisiert: {}", outFile);
+
+            exportRecommendedPermissions(permDir, now);
         } catch (Exception ex) {
             logger.warn("Konnte plugins/Permissions/permissions.txt nicht schreiben: {}", ex.getMessage());
+        }
+    }
+
+    private void exportRecommendedPermissions(Path permDir, String now) {
+        try {
+            Path recFile = permDir.resolve("recommended-permissions.txt");
+            StringBuilder sb = new StringBuilder();
+
+            sb.append("================================================================================\n");
+            sb.append("           SWLegende.de - Empfohlene Permissions pro LuckPerms-Rang\n");
+            sb.append("================================================================================\n");
+            sb.append("Automatisch aktualisiert am: ").append(now).append(" (Europe/Berlin)\n");
+            sb.append("Hinweis: Alle Befehle darunter kannst du direkt in Minecraft/Konsole kopieren.\n");
+            sb.append("         Die LuckPerms-Rang-Hierarchie (Weight) schützt automatisch höhere Ränge\n");
+            sb.append("         vor /ban, /mute und /kick durch niedrigere Ränge!\n");
+            sb.append("================================================================================\n\n");
+
+            sb.append("[1] default (Spieler) - Weight: 1\n");
+            sb.append("--------------------------------------------------------------------------------\n");
+            sb.append("  (Keine speziellen Permissions nötig — /playtime, /rang, /bananen, /discord,\n");
+            sb.append("   /namemc, /ping, /verify und /spawn sind automatisch für alle freigeschaltet.)\n\n");
+
+            sb.append("[2] monster - Weight: 91\n");
+            sb.append("--------------------------------------------------------------------------------\n");
+            sb.append("  (Cosmetic-/Rang-Vorteile, noch kein /nick)\n\n");
+
+            sb.append("[3] monster+ / media / famous - Weight: 92 / 93 / 94\n");
+            sb.append("--------------------------------------------------------------------------------\n");
+            sb.append("  Permissions:\n");
+            sb.append("    - swlegende.nick.use          (/nick, /unnick, Hotbar-Slot 7 Item)\n");
+            sb.append("  LuckPerms-Befehle:\n");
+            sb.append("    /lpv group monster+ permission set swlegende.nick.use true\n");
+            sb.append("    /lpv group media permission set swlegende.nick.use true\n");
+            sb.append("    /lpv group famous permission set swlegende.nick.use true\n\n");
+
+            sb.append("[4] content - Weight: 95\n");
+            sb.append("--------------------------------------------------------------------------------\n");
+            sb.append("  Permissions:\n");
+            sb.append("    - swlegende.nick.use          (Nick-System nutzen)\n");
+            sb.append("    - build.use                   (Build-Modus in der Lobby /build)\n");
+            sb.append("    - swlegende.wartung.bypass    (Während Wartungen joinen)\n");
+            sb.append("  LuckPerms-Befehle:\n");
+            sb.append("    /lpv group content permission set swlegende.nick.use true\n");
+            sb.append("    /lpv group content permission set build.use true\n");
+            sb.append("    /lpv group content permission set swlegende.wartung.bypass true\n\n");
+
+            sb.append("[5] moderator (Mod) - Weight: 96\n");
+            sb.append("--------------------------------------------------------------------------------\n");
+            sb.append("  Permissions:\n");
+            sb.append("    - moderation.ban              (/ban)\n");
+            sb.append("    - moderation.ban.reason.*     (Alle Ban-Gründe)\n");
+            sb.append("    - moderation.mute             (/mute)\n");
+            sb.append("    - moderation.mute.reason.*    (Alle Mute-Gründe)\n");
+            sb.append("    - moderation.unban            (Entbannen /unban)\n");
+            sb.append("    - moderation.unmute           (Entmuten /unmute)\n");
+            sb.append("    - moderation.kick             (/kick)\n");
+            sb.append("    - moderation.shorten.mute     (Mutes verkürzen /shorten mute)\n");
+            sb.append("    - moderation.check            (Strafen prüfen /check)\n");
+            sb.append("    - moderation.history          (Strafverlauf in /check)\n");
+            sb.append("    - moderation.notify           (Team-Benachrichtigungen /notify)\n");
+            sb.append("    - moderation.chatlog          (24h-Chatlog /chatlog)\n");
+            sb.append("    - swlegende.nick.use          (Nick-System nutzen)\n");
+            sb.append("    - swlegende.nick.realname     (Echten Spieler hinter Nick sehen /realname)\n");
+            sb.append("    - swlegende.wartung.bypass    (Während Wartungen joinen — KEIN Wartung-Admin)\n");
+            sb.append("  LuckPerms-Befehle:\n");
+            sb.append("    /lpv group moderator permission set moderation.ban true\n");
+            sb.append("    /lpv group moderator permission set moderation.ban.reason.* true\n");
+            sb.append("    /lpv group moderator permission set moderation.mute true\n");
+            sb.append("    /lpv group moderator permission set moderation.mute.reason.* true\n");
+            sb.append("    /lpv group moderator permission set moderation.unban true\n");
+            sb.append("    /lpv group moderator permission set moderation.unmute true\n");
+            sb.append("    /lpv group moderator permission set moderation.kick true\n");
+            sb.append("    /lpv group moderator permission set moderation.shorten.mute true\n");
+            sb.append("    /lpv group moderator permission set moderation.check true\n");
+            sb.append("    /lpv group moderator permission set moderation.history true\n");
+            sb.append("    /lpv group moderator permission set moderation.notify true\n");
+            sb.append("    /lpv group moderator permission set moderation.chatlog true\n");
+            sb.append("    /lpv group moderator permission set swlegende.nick.use true\n");
+            sb.append("    /lpv group moderator permission set swlegende.nick.realname true\n");
+            sb.append("    /lpv group moderator permission set swlegende.wartung.bypass true\n\n");
+
+            sb.append("[6] seniormoderator (SrMod) - Weight: 97\n");
+            sb.append("--------------------------------------------------------------------------------\n");
+            sb.append("  Empfehlung: Erbt von moderator (/lpv group seniormoderator parent add moderator)\n");
+            sb.append("  Zusätzliche Permissions:\n");
+            sb.append("    - moderation.ban.custom       (Custom-Bans /ban <Spieler> custom <Dauer> <Grund>)\n");
+            sb.append("    - moderation.mute.custom      (Custom-Mutes /mute <Spieler> custom <Dauer> <Grund>)\n");
+            sb.append("    - moderation.shorten.*        (Bans & Mutes verkürzen)\n");
+            sb.append("    - moderation.ban.bypass       (Schutz vor Bans)\n");
+            sb.append("    - moderation.mute.bypass      (Schutz vor Mutes)\n");
+            sb.append("    - moderation.kick.bypass      (Schutz vor Kicks)\n");
+            sb.append("    - swlegende.wartung.admin     (Wartungsmodus an-/ausschalten /wartung)\n");
+            sb.append("    - velocity.command.glist      (Online-Spielerliste /glist)\n");
+            sb.append("    - velocity.command.server     (Server wechseln /server)\n");
+            sb.append("  LuckPerms-Befehle:\n");
+            sb.append("    /lpv group seniormoderator parent add moderator\n");
+            sb.append("    /lpv group seniormoderator permission set moderation.ban.custom true\n");
+            sb.append("    /lpv group seniormoderator permission set moderation.mute.custom true\n");
+            sb.append("    /lpv group seniormoderator permission set moderation.shorten.* true\n");
+            sb.append("    /lpv group seniormoderator permission set moderation.ban.bypass true\n");
+            sb.append("    /lpv group seniormoderator permission set moderation.mute.bypass true\n");
+            sb.append("    /lpv group seniormoderator permission set moderation.kick.bypass true\n");
+            sb.append("    /lpv group seniormoderator permission set swlegende.wartung.admin true\n");
+            sb.append("    /lpv group seniormoderator permission set velocity.command.glist true\n");
+            sb.append("    /lpv group seniormoderator permission set velocity.command.server true\n\n");
+
+            sb.append("[7] developer (Dev) - Weight: 98\n");
+            sb.append("--------------------------------------------------------------------------------\n");
+            sb.append("  Permissions:\n");
+            sb.append("    - swlegende.wartung.admin     (Wartungsmodus verwalten)\n");
+            sb.append("    - swlegende.wartung.bypass    (Während Wartungen joinen)\n");
+            sb.append("    - swlegende.scoreboard.*      (Scoreboard live neu laden /scoreboard reload)\n");
+            sb.append("    - swlegende.bananen.*         (Bananen-Verwaltung zum Testen)\n");
+            sb.append("    - swlegende.nick.*            (Inkl. /nick <Wunschname> & /realname)\n");
+            sb.append("    - build.use / build.others    (Build-Modus)\n");
+            sb.append("    - moderation.check / history / notify / reload\n");
+            sb.append("    - viaversion.admin / velocity.command.plugins / velocity.command.server / glist\n");
+            sb.append("  LuckPerms-Befehle:\n");
+            sb.append("    /lpv group developer permission set swlegende.wartung.admin true\n");
+            sb.append("    /lpv group developer permission set swlegende.wartung.bypass true\n");
+            sb.append("    /lpv group developer permission set swlegende.scoreboard.* true\n");
+            sb.append("    /lpv group developer permission set swlegende.bananen.* true\n");
+            sb.append("    /lpv group developer permission set swlegende.nick.* true\n");
+            sb.append("    /lpv group developer permission set build.use true\n");
+            sb.append("    /lpv group developer permission set build.others true\n");
+            sb.append("    /lpv group developer permission set moderation.check true\n");
+            sb.append("    /lpv group developer permission set moderation.history true\n");
+            sb.append("    /lpv group developer permission set moderation.notify true\n");
+            sb.append("    /lpv group developer permission set moderation.reload true\n");
+            sb.append("    /lpv group developer permission set viaversion.admin true\n");
+            sb.append("    /lpv group developer permission set velocity.command.plugins true\n");
+            sb.append("    /lpv group developer permission set velocity.command.server true\n");
+            sb.append("    /lpv group developer permission set velocity.command.glist true\n\n");
+
+            sb.append("[8] administrator (Admin) - Weight: 99\n");
+            sb.append("--------------------------------------------------------------------------------\n");
+            sb.append("  Permissions:\n");
+            sb.append("    - *                           (Vollzugriff auf alle Plugins & Befehle,\n");
+            sb.append("                                   inkl. swlegende.nick.custom, moderation.*,\n");
+            sb.append("                                   swlegende.bananen.*, luckperms.*, wartung)\n");
+            sb.append("  LuckPerms-Befehl:\n");
+            sb.append("    /lpv group administrator permission set * true\n");
+
+            Files.writeString(recFile, sb.toString(), StandardCharsets.UTF_8);
+            logger.info("Empfohlene Rang-Permissions aktualisiert: {}", recFile);
+        } catch (Exception ex) {
+            logger.warn("Konnte plugins/Permissions/recommended-permissions.txt nicht schreiben: {}", ex.getMessage());
         }
     }
 }
