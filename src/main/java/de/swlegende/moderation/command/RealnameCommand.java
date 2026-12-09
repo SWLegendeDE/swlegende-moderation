@@ -51,13 +51,11 @@ public class RealnameCommand implements SimpleCommand {
         }
 
         NickService.NickSession session = found.get();
-        String capeInfo = session.rareCape() ? "<gold>Ja" : "<gray>Nein";
         source.sendMessage(messages.parse(
                 NICK_PREFIX + "<gray>Nickname: " + session.coloredNick()
                         + " <dark_gray>[" + session.displayRank() + "<dark_gray>]\n"
                         + NICK_PREFIX + "<gray>Echter Spieler: <green>" + MessageService.escapeMiniMessage(session.realName())
-                        + " <dark_gray>(<gray>" + session.realUuid() + "<dark_gray>)\n"
-                        + NICK_PREFIX + "<gray>Seltenes Cape: " + capeInfo
+                        + " <dark_gray>(<gray>" + session.realUuid() + "<dark_gray>)"
         ));
     }
 

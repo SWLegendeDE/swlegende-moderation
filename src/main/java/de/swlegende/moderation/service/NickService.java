@@ -246,10 +246,9 @@ public class NickService {
                 activeSessions.put(uuid, session);
                 sendNickOnToBackend(player, session);
 
-                String capeHint = gotRareCape ? " <dark_gray>(<gold>Seltenes Cape<dark_gray>)" : "";
                 player.sendMessage(messages.parse(
                         NICK_PREFIX + "<gray>Du bist nun genickt als " + session.coloredNick()
-                                + " <dark_gray>[" + session.displayRank() + "<dark_gray>]" + capeHint
+                                + " <dark_gray>[" + session.displayRank() + "<dark_gray>]"
                 ));
             } catch (Exception ex) {
                 logger.error("Fehler beim Nicken von {}", player.getUsername(), ex);
