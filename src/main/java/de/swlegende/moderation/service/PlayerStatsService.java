@@ -359,12 +359,12 @@ public class PlayerStatsService {
                 String formatted = formatPlaytimeReadable(totalSeconds);
                 if (self) {
                     source.sendMessage(messages.parse(
-                            BRAND_PREFIX + "<gray>Deine Spielzeit beträgt <gradient:#00FF2A:#008018><bold>" + formatted + "</bold></gradient><gray>."
+                            BRAND_PREFIX + "<gray>Deine Spielzeit beträgt <gradient:#00FF2A:#008018>" + formatted + "</gradient><gray>."
                     ));
                 } else {
                     source.sendMessage(messages.parse(
                             BRAND_PREFIX + "<gray>Spielzeit von <aqua>" + MessageService.escapeMiniMessage(target.username())
-                                    + "<gray>: <gradient:#00FF2A:#008018><bold>" + formatted + "</bold></gradient>"
+                                    + "<gray>: <gradient:#00FF2A:#008018>" + formatted + "</gradient>"
                     ));
                 }
             } catch (SQLException ex) {
@@ -459,15 +459,15 @@ public class PlayerStatsService {
     private static String formatRankDisplay(String group) {
         String key = (group == null || group.isBlank()) ? "default" : group.toLowerCase(Locale.ROOT);
         return switch (key) {
-            case "administrator" -> "<gradient:#880000:#ff3838><bold>Administrator</bold></gradient>";
-            case "seniordeveloper" -> "<gradient:#00c6ff:#0072ff><bold>Senior Developer</bold></gradient>";
-            case "seniormoderator" -> "<gradient:#f93434:#c11a1a><bold>Senior Moderator</bold></gradient>";
-            case "seniorcontent" -> "<gradient:#ff2e9d:#ff8fd1><bold>Senior Content</bold></gradient>";
-            case "developer" -> "<gradient:#00c6ff:#0072ff><bold>Developer</bold></gradient>";
-            case "moderator" -> "<gradient:#f93434:#c11a1a><bold>Moderator</bold></gradient>";
-            case "supporter" -> "<#55FF55><bold>Supporter</bold>";
-            case "builder" -> "<#FFAA00><bold>Builder</bold>";
-            case "creator" -> "<#AA55FF><bold>Creator</bold>";
+            case "administrator" -> "<gradient:#880000:#ff3838>Administrator</gradient>";
+            case "seniordeveloper" -> "<gradient:#00c6ff:#0072ff>Senior Developer</gradient>";
+            case "seniormoderator" -> "<gradient:#f93434:#c11a1a>Senior Moderator</gradient>";
+            case "seniorcontent" -> "<gradient:#ff2e9d:#ff8fd1>Senior Content</gradient>";
+            case "developer" -> "<gradient:#00c6ff:#0072ff>Developer</gradient>";
+            case "moderator" -> "<gradient:#f93434:#c11a1a>Moderator</gradient>";
+            case "supporter" -> "<#55FF55>Supporter";
+            case "builder" -> "<#FFAA00>Builder";
+            case "creator" -> "<#AA55FF>Creator";
             case "default" -> "<#AAAAAA>Kein Rang";
             default -> "<yellow>" + MessageService.escapeMiniMessage(
                     Character.toUpperCase(key.charAt(0)) + key.substring(1)

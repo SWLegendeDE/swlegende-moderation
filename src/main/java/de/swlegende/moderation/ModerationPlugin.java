@@ -188,7 +188,7 @@ public class ModerationPlugin {
         );
         cm.register(
                 cm.metaBuilder("namemc").aliases("nmc").plugin(this).build(),
-                new NameMcCommand(server, messageService)
+                new NameMcCommand(messageService)
         );
         cm.register(
                 cm.metaBuilder("verify").aliases("link", "ea").plugin(this).build(),

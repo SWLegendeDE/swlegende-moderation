@@ -24,7 +24,7 @@ public class DiscordCommand implements SimpleCommand {
                 BRAND_PREFIX + "<gray>Tritt unserem Discord bei: "
                         + "<hover:show_text:'<yellow>Klicke, um den Discord-Server zu öffnen'>"
                         + "<click:open_url:'" + DISCORD_URL + "'>"
-                        + "<#5865F2><bold><underlined>dc.swlegende.de</underlined></bold>"
+                        + "<#5865F2>dc.swlegende.de"
                         + "</click></hover>"
         ));
     }

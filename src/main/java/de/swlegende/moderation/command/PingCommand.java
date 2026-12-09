@@ -56,12 +56,12 @@ public class PingCommand implements SimpleCommand {
 
         if (self) {
             source.sendMessage(messages.parse(
-                    BRAND_PREFIX + "<gray>Dein aktueller Ping beträgt " + color + "<bold>" + ping + "ms</bold><gray>."
+                    BRAND_PREFIX + "<gray>Dein aktueller Ping beträgt " + color + ping + "ms<gray>."
             ));
         } else {
             source.sendMessage(messages.parse(
                     BRAND_PREFIX + "<gray>Der Ping von <aqua>" + MessageService.escapeMiniMessage(target.getUsername())
-                            + " <gray>beträgt " + color + "<bold>" + ping + "ms</bold><gray>."
+                            + " <gray>beträgt " + color + ping + "ms<gray>."
             ));
         }
     }
