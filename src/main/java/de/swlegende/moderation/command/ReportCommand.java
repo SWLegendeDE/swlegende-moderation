@@ -40,18 +40,11 @@ public class ReportCommand implements SimpleCommand {
 
         String[] args = invocation.arguments();
         if (args.length == 0) {
-            player.sendMessage(reportService.reportPrefixed("<gray>Nutze: <aqua>/report <Spieler> <dark_gray>[<yellow>Grund<dark_gray>]"));
+            player.sendMessage(reportService.reportPrefixed("<gray>Nutze: <aqua>/report <Spieler>"));
             return;
         }
 
-        String targetName = args[0];
-        if (args.length == 1) {
-            reportService.openReportMenuAsync(player, targetName);
-            return;
-        }
-
-        String reasonArg = String.join(" ", java.util.Arrays.copyOfRange(args, 1, args.length));
-        reportService.submitReportAsync(player, targetName, reasonArg);
+        reportService.openReportMenuAsync(player, args[0]);
     }
 
     @Override

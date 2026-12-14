@@ -33,7 +33,7 @@ import java.util.concurrent.*;
  */
 public class ReportService {
 
-    private static final long BACKEND_GUI_ACK_TIMEOUT_MS = 350L;
+    private static final long BACKEND_GUI_ACK_TIMEOUT_MS = 1500L;
 
     private final ProxyServer server;
     private final ConfigManager config;
@@ -111,7 +111,7 @@ public class ReportService {
             // Backend-Server via Plugin-Messaging bitten, das Report-Inventar-GUI zu öffnen
             boolean sentToBackend = sendOpenGuiPayload(reporter, target);
             if (!sentToBackend) {
-                sendClickableReasonMenu(reporter, target);
+                reporter.sendMessage(reportPrefixed("<red>Das Report-Menü konnte auf diesem Server nicht geöffnet werden."));
                 return;
             }
 
@@ -119,7 +119,9 @@ public class ReportService {
             pendingGuiAcks.put(reporter.getUniqueId(), requestToken);
             guiFallbackScheduler.schedule(() -> {
                 if (pendingGuiAcks.remove(reporter.getUniqueId(), requestToken)) {
-                    server.getPlayer(reporter.getUniqueId()).ifPresent(p -> sendClickableReasonMenu(p, target));
+                    server.getPlayer(reporter.getUniqueId()).ifPresent(p ->
+                            p.sendMessage(reportPrefixed("<red>Das Report-Menü ist auf diesem Server derzeit nicht verfügbar."))
+                    );
                 }
             }, BACKEND_GUI_ACK_TIMEOUT_MS, TimeUnit.MILLISECONDS);
         });
