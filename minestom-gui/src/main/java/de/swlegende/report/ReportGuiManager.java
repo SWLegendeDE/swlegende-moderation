@@ -64,7 +64,7 @@ public final class ReportGuiManager {
 
         events.addListener(InventoryPreClickEvent.class, event -> {
             Player player = event.getPlayer();
-            ReportGuiSession session = ACTIVE_SESSIONS.get(player.getUniqueId());
+            ReportGuiSession session = ACTIVE_SESSIONS.get(player.getUuid());
             if (session == null || event.getInventory() != session.inventory()) {
                 return;
             }
@@ -72,14 +72,14 @@ public final class ReportGuiManager {
 
             int slot = event.getSlot();
             if (slot == CANCEL_SLOT) {
-                ACTIVE_SESSIONS.remove(player.getUniqueId());
+                ACTIVE_SESSIONS.remove(player.getUuid());
                 player.closeInventory();
                 return;
             }
 
             String reasonKey = session.slotToReasonKey().get(slot);
             if (reasonKey != null) {
-                ACTIVE_SESSIONS.remove(player.getUniqueId());
+                ACTIVE_SESSIONS.remove(player.getUuid());
                 player.closeInventory();
                 String submitPayload = "REPORT:SUBMIT|" + session.targetUuid() + "|" + session.targetName() + "|" + reasonKey;
                 player.sendPluginMessage(CHANNEL, submitPayload.getBytes(StandardCharsets.UTF_8));
@@ -88,14 +88,14 @@ public final class ReportGuiManager {
 
         events.addListener(InventoryCloseEvent.class, event -> {
             Player player = event.getPlayer();
-            ReportGuiSession session = ACTIVE_SESSIONS.get(player.getUniqueId());
+            ReportGuiSession session = ACTIVE_SESSIONS.get(player.getUuid());
             if (session != null && event.getInventory() == session.inventory()) {
-                ACTIVE_SESSIONS.remove(player.getUniqueId());
+                ACTIVE_SESSIONS.remove(player.getUuid());
             }
         });
 
         events.addListener(PlayerDisconnectEvent.class, event ->
-                ACTIVE_SESSIONS.remove(event.getPlayer().getUniqueId())
+                ACTIVE_SESSIONS.remove(event.getPlayer().getUuid())
         );
 
         System.out.println("[SWLegende ReportGUI] Minestom Report-GUI-Handler erfolgreich aktiviert!");
@@ -183,7 +183,7 @@ public final class ReportGuiManager {
                 .withLore(List.of(parseNoItalic("<gray>Klicke, um das Report-Menü zu schließen")));
         inv.setItemStack(CANCEL_SLOT, cancelItem);
 
-        ACTIVE_SESSIONS.put(player.getUniqueId(), new ReportGuiSession(inv, targetUuid, targetName, slotToReason));
+        ACTIVE_SESSIONS.put(player.getUuid(), new ReportGuiSession(inv, targetUuid, targetName, slotToReason));
         player.openInventory(inv);
     }
 
