@@ -77,6 +77,7 @@ class ConfigManagerTest {
         // Verify Report-System config & Ping Roles
         assertTrue(config.isReportEnabled());
         assertEquals(60, config.getReportCooldownSeconds());
+        assertEquals("1582035162999291986", config.getDiscordReportThreadsChannelId());
         assertEquals(
                 java.util.List.of("1579441004187090954", "1579441007177502800"),
                 config.getDiscordReportPingRoleIds()

@@ -100,7 +100,7 @@ discord:
     # Kanal für /chatlog <Spieler> (letzte 24 Stunden):
     chatlog-channel-id: "1579440943986118677"
     # Kanal, in dem für jeden REPORT ein eigener Thread mit Embed & Rollen-Pings erstellt wird:
-    report-threads-channel-id: "DEINE_REPORT_THREADS_CHANNEL_ID"
+    report-threads-channel-id: "1582035162999291986"
 
   # Rollen-IDs, die bei jedem neuen Entbannungsantrag gepingt werden:
   appeal-ping-role-ids:
