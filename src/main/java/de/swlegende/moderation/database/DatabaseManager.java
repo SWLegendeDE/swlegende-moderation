@@ -177,6 +177,37 @@ public class DatabaseManager {
                             updated_at BIGINT NOT NULL
                         )
                         """);
+                stmt.executeUpdate("""
+                        CREATE TABLE IF NOT EXISTS moderation_reports (
+                            id INTEGER PRIMARY KEY AUTOINCREMENT,
+                            target_uuid VARCHAR(36) NOT NULL,
+                            target_name VARCHAR(32) NOT NULL,
+                            reporter_uuid VARCHAR(36) NOT NULL,
+                            reporter_name VARCHAR(32) NOT NULL,
+                            reason VARCHAR(128) NOT NULL,
+                            server_name VARCHAR(64) NOT NULL,
+                            status VARCHAR(24) NOT NULL DEFAULT 'OPEN',
+                            claimed_by_id BIGINT,
+                            claimed_by_name VARCHAR(64),
+                            decision_type VARCHAR(24),
+                            decision_note VARCHAR(500),
+                            discord_thread_id VARCHAR(32),
+                            discord_message_id VARCHAR(32),
+                            created_at BIGINT NOT NULL,
+                            updated_at BIGINT NOT NULL
+                        )
+                        """);
+                stmt.executeUpdate("""
+                        CREATE TABLE IF NOT EXISTS moderation_report_notes (
+                            id INTEGER PRIMARY KEY AUTOINCREMENT,
+                            report_id BIGINT NOT NULL,
+                            sender_type VARCHAR(16) NOT NULL,
+                            sender_name VARCHAR(64) NOT NULL,
+                            content TEXT NOT NULL,
+                            decision_type VARCHAR(24),
+                            created_at BIGINT NOT NULL
+                        )
+                        """);
             } else {
                 stmt.executeUpdate("""
                         CREATE TABLE IF NOT EXISTS moderation_punishments (
@@ -267,6 +298,37 @@ public class DatabaseManager {
                             updated_at BIGINT NOT NULL
                         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
                         """);
+                stmt.executeUpdate("""
+                        CREATE TABLE IF NOT EXISTS moderation_reports (
+                            id BIGINT AUTO_INCREMENT PRIMARY KEY,
+                            target_uuid VARCHAR(36) NOT NULL,
+                            target_name VARCHAR(32) NOT NULL,
+                            reporter_uuid VARCHAR(36) NOT NULL,
+                            reporter_name VARCHAR(32) NOT NULL,
+                            reason VARCHAR(128) NOT NULL,
+                            server_name VARCHAR(64) NOT NULL,
+                            status VARCHAR(24) NOT NULL DEFAULT 'OPEN',
+                            claimed_by_id BIGINT NULL,
+                            claimed_by_name VARCHAR(64) NULL,
+                            decision_type VARCHAR(24) NULL,
+                            decision_note VARCHAR(500) NULL,
+                            discord_thread_id VARCHAR(32) NULL,
+                            discord_message_id VARCHAR(32) NULL,
+                            created_at BIGINT NOT NULL,
+                            updated_at BIGINT NOT NULL
+                        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
+                        """);
+                stmt.executeUpdate("""
+                        CREATE TABLE IF NOT EXISTS moderation_report_notes (
+                            id BIGINT AUTO_INCREMENT PRIMARY KEY,
+                            report_id BIGINT NOT NULL,
+                            sender_type VARCHAR(16) NOT NULL,
+                            sender_name VARCHAR(64) NOT NULL,
+                            content TEXT NOT NULL,
+                            decision_type VARCHAR(24) NULL,
+                            created_at BIGINT NOT NULL
+                        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
+                        """);
             }
 
             createIndexSafely(stmt, "idx_players_username", "moderation_players (username)");
@@ -274,6 +336,9 @@ public class DatabaseManager {
             createIndexSafely(stmt, "idx_punishments_active_type", "moderation_punishments (type, active)");
             createIndexSafely(stmt, "idx_chat_player_time", "moderation_chat_messages (player_uuid, created_at)");
             createIndexSafely(stmt, "idx_chatlog_punishment", "moderation_chatlog_snapshots (punishment_id)");
+            createIndexSafely(stmt, "idx_reports_status", "moderation_reports (status)");
+            createIndexSafely(stmt, "idx_reports_target", "moderation_reports (target_uuid, created_at)");
+            createIndexSafely(stmt, "idx_report_notes_report", "moderation_report_notes (report_id)");
         }
     }
 

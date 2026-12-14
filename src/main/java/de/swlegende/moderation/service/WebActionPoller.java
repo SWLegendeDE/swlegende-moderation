@@ -3,6 +3,7 @@ package de.swlegende.moderation.service;
 import de.swlegende.moderation.database.PunishmentRepository;
 import de.swlegende.moderation.database.PunishmentRepository.WebAction;
 import de.swlegende.moderation.discord.DiscordBotService;
+import de.swlegende.moderation.model.PlayerReport;
 import de.swlegende.moderation.model.Punishment;
 import de.swlegende.moderation.model.PunishmentType;
 import com.velocitypowered.api.proxy.ProxyServer;
@@ -15,7 +16,7 @@ import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 
 /**
- * Synchronisiert Aktionen aus dem Web-Team-Dashboard (Entbannen, Entmuten, Verkürzen)
+ * Synchronisiert Aktionen aus dem Web-Team-Dashboard (Entbannen, Entmuten, Verkürzen, Reports)
  * in Echtzeit auf den Velocity-Proxy, die Lobby und den Discord-Bot.
  */
 public class WebActionPoller {
@@ -25,6 +26,7 @@ public class WebActionPoller {
     private final ModerationService moderationService;
     private final MessageService messages;
     private final NotifyService notifyService;
+    private final ReportService reportService;
     private final DiscordBotService discordBot;
     private final Logger logger;
 
@@ -36,6 +38,7 @@ public class WebActionPoller {
             ModerationService moderationService,
             MessageService messages,
             NotifyService notifyService,
+            ReportService reportService,
             DiscordBotService discordBot,
             Logger logger
     ) {
@@ -44,6 +47,7 @@ public class WebActionPoller {
         this.moderationService = moderationService;
         this.messages = messages;
         this.notifyService = notifyService;
+        this.reportService = reportService;
         this.discordBot = discordBot;
         this.logger = logger;
     }
@@ -82,6 +86,25 @@ public class WebActionPoller {
     }
 
     private void processAction(WebAction action) throws Exception {
+        String type = action.actionType() == null ? "" : action.actionType().toUpperCase();
+
+        // Report-Aktionen nutzen punishment_id als report_id und benötigen keine Punishment-Zeile
+        if ("REPORT_STATUS".equals(type)) {
+            long reportId = action.punishmentId();
+            Optional<PlayerReport> reportOpt = repository.findReportById(reportId);
+            if (reportOpt.isEmpty()) {
+                return;
+            }
+            PlayerReport report = reportOpt.get();
+            discordBot.updateReportStatus(report, action.actorName());
+            if ("ACCEPTED".equalsIgnoreCase(report.status())) {
+                reportService.notifyReporterOfDecision(report, true);
+            } else if ("DENIED".equalsIgnoreCase(report.status())) {
+                reportService.notifyReporterOfDecision(report, false);
+            }
+            return;
+        }
+
         Optional<Punishment> opt = repository.findById(action.punishmentId());
         if (opt.isEmpty()) {
             return;
@@ -89,7 +112,7 @@ public class WebActionPoller {
         Punishment p = opt.get();
         String actor = action.actorName() + " (Web)";
 
-        switch (action.actionType().toUpperCase()) {
+        switch (type) {
             case "UNBAN", "UNMUTE" -> {
                 if (p.type() == PunishmentType.MUTE) {
                     moderationService.evictPlayer(p.targetUuid());

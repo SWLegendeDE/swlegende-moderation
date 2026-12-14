@@ -99,11 +99,18 @@ discord:
     appeal-notify-channel-id: "1579440946767069244"
     # Kanal für /chatlog <Spieler> (letzte 24 Stunden):
     chatlog-channel-id: "1579440943986118677"
+    # Kanal, in dem für jeden REPORT ein eigener Thread mit Embed & Rollen-Pings erstellt wird:
+    report-threads-channel-id: "DEINE_REPORT_THREADS_CHANNEL_ID"
 
   # Rollen-IDs, die bei jedem neuen Entbannungsantrag gepingt werden:
   appeal-ping-role-ids:
     - "1579441007177502800"
     - "1579441004187090954"
+
+  # Rollen-IDs, die bei jedem neuen Report unter dem Embed im Thread gepingt werden:
+  report-ping-role-ids:
+    - "1579441004187090954"
+    - "1579441007177502800"
 
   # Embed-Farben (Hex) für den LuckPerms Rang-Log (Fallback: Farbe aus LuckPerms-Prefix)
   rank-colors:
@@ -274,6 +281,79 @@ messages:
     unmute: "{prefix}<aqua>{actor} <gray>hat <green>{target} <gray>entmutet <dark_gray>(<gray>#{id}<dark_gray>)"
     shorten-ban: "{prefix}<aqua>{actor} <gray>hat den Ban von <yellow>{target} <gray>verkürzt <dark_gray>[<#FF6B6B>{reason}<dark_gray>, <yellow>{duration}<dark_gray>, <gray>#{id}<dark_gray>]"
     shorten-mute: "{prefix}<aqua>{actor} <gray>hat den Mute von <yellow>{target} <gray>verkürzt <dark_gray>[<#FF6B6B>{reason}<dark_gray>, <yellow>{duration}<dark_gray>, <gray>#{id}<dark_gray>]"
+    report: "{prefix}<aqua>{reporter} <gray>reported <red>{target} <gray>für <#FF6B6B>{reason} <dark_gray>[<yellow>{server}<dark_gray>, <gray>#{id}<dark_gray>]"
+
+  # Fetter (bold) Rot-Schwarz Farbverlauf mit Text "Report"
+  report-prefix: "<gradient:#FF2020:#2B0505><bold>Report</bold></gradient> <dark_gray>»</dark_gray> "
+
+# ==============================================================================
+#                                Report-System
+# ==============================================================================
+# /report <Spieler> [Grund] -> Keine Permission nötig (für alle Spieler)
+# Permissions für Teammitglieder:
+#   moderation.report.see             - Live-Meldungen sehen & /reports nutzen
+#   moderation.report.manage          - Reports ingame bearbeiten/schließen
+#   moderation.report.bypass          - Schutz davor, gemeldet zu werden
+#   moderation.report.cooldown.bypass - Kein Cooldown bei /report
+#   moderation.report.*               - Vollzugriff auf das Report-System
+# ==============================================================================
+report:
+  enabled: true
+  # Cooldown pro Spieler zwischen zwei Reports (in Sekunden)
+  cooldown-seconds: 60
+  # Titel des Report-GUI-Fensters ({target} wird ersetzt)
+  gui-title: "<gradient:#FF2020:#2B0505><bold>Report</bold></gradient> <dark_gray>» <red>{target}"
+  # Konfigurierbare Report-Gründe inkl. Minecraft-Material & GUI-Slot (0-26)
+  reasons:
+    1:
+      key: "CLIENT-MODS"
+      name: "Hacking / Client-Mods"
+      material: "IRON_SWORD"
+      slot: 10
+      color: "#FF5555"
+      description: "Unerlaubte Modifikationen, KillAura, Fly, Reach, Autoclicker"
+    2:
+      key: "CHAT"
+      name: "Chatverhalten"
+      material: "PAPER"
+      slot: 11
+      color: "#FFAA00"
+      description: "Beleidigungen, Spam, Werbung, Provokation oder Drohungen"
+    3:
+      key: "BUG-USING"
+      name: "Bugusing"
+      material: "PISTON"
+      slot: 12
+      color: "#F59E0B"
+      description: "Ausnutzen von Spielfehlern, Glitches oder Map-Bugs"
+    4:
+      key: "TEAMING"
+      name: "Teaming"
+      material: "GOLDEN_APPLE"
+      slot: 13
+      color: "#FACC15"
+      description: "Unerlaubtes Teaming mit gegnerischen Spielern"
+    5:
+      key: "SKIN"
+      name: "Unangemessener Skin"
+      material: "LEATHER_CHESTPLATE"
+      slot: 14
+      color: "#EC4899"
+      description: "Anstößiger, verbotener oder anstößig gestalteter Skin"
+    6:
+      key: "USERNAME"
+      name: "Unangemessener Name"
+      material: "NAME_TAG"
+      slot: 15
+      color: "#A855F7"
+      description: "Beleidigender, rassistischer oder unzulässiger Spielername"
+    7:
+      key: "BEHAVIOUR"
+      name: "Fehlverhalten"
+      material: "BARRIER"
+      slot: 16
+      color: "#EF4444"
+      description: "Trolling, Griefing, Randomkilling oder sonstiges Fehlverhalten"
 
 # ==============================================================================
 # Server-Resourcepack (Pflicht + Anti-Download-Schutz über Einmal-Tokens)

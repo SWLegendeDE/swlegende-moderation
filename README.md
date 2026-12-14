@@ -38,11 +38,25 @@ Professionelles, netzwerkweites **Ban-, Mute- und Moderationssystem** für **Vel
 | `/shorten mute <Spieler\|#ID> <Dauer>` (oder `/shortenmute`) | Verkürzt einen Mute (`[VERKÜRZT]`) | `moderation.shorten.mute` (oder `moderation.shorten.*`) |
 | `/notify [on\|off]` | Team-Benachrichtigungen an-/ausschalten | `moderation.notify` |
 | `/check <Spieler\|#ID>` (Aliases: `/baninfo`, `/history`) | Aktive Strafen & Verlauf einsehen | `moderation.check` (+ `moderation.history` für Verlauf) |
+| `/report <Spieler> [Grund]` | Spieler melden (GUI-Fenster / Auswahlmenü) | *(keine Permission nötig)* |
+| `/reports [accept\|deny <ID> [Notiz]]` | Offene Reports ansehen & bearbeiten | `moderation.report.see` / `moderation.report.manage` |
 | `/moderation status` / `/moderation permissions` | Status & Permissions anzeigen | `moderation.admin` |
 | `/moderation reload` | Lädt `config.yml` & Discord-Bot neu | `moderation.reload` |
-| *(Schutz)* | Schutz vor Ban / Mute | `moderation.ban.bypass` / `moderation.mute.bypass` |
+| *(Schutz)* | Schutz vor Ban / Mute / Report | `moderation.ban.bypass` / `moderation.mute.bypass` / `moderation.report.bypass` |
 | *(Override)* | Darf geschützte Spieler bestrafen | `moderation.ban.bypass.override` / `moderation.mute.bypass.override` |
 | *(Vollzugriff)* | Alle Moderationsrechte | `moderation.*` |
+
+---
+
+## Report-System (GUI, Discord-Thread & Staff-Webseite)
+
+- **`/report <Spieler>`**: Öffnet über den Plugin-Messaging-Channel `swlegende:moderation` das Report-GUI auf dem Backend-Server (`IRON_SWORD` = Hacking / `CLIENT-MODS`, `PAPER` = `CHAT`, `PISTON` = `BUG-USING`, `GOLDEN_APPLE` = `TEAMING`, `LEATHER_CHESTPLATE` = `SKIN`, `NAME_TAG` = `USERNAME`, `BARRIER` = `BEHAVIOUR`). Antwortet der Backend-Server nicht binnen 350ms mit `REPORT:ACK`, erscheint automatisch ein farbiges klickbares Auswahlmenü im Chat.
+  - **Backend-Protokoll (`swlegende:moderation`):**
+    - Velocity → Backend: `REPORT:OPEN|<targetUuid>|<targetName>|<guiTitle>|<id~key~name~material~slot~color~desc;;...>`
+    - Backend → Velocity (sofort beim Öffnen): `REPORT:ACK|<targetUuid>`
+    - Backend → Velocity (bei Item-Klick): `REPORT:SUBMIT|<targetUuid>|<targetName>|<reasonKey>`
+- **Discord-Thread & Embed**: Erstellt im Kanal `discord.channels.report-threads-channel-id` einen eigenen Thread (`Report-<Spieler>-<ID>`) mit dem roten SWLegende-Report-Embed (Spielername, Ersteller, Grund, Servername, Report-ID, Status) und pingt direkt darunter die konfigurierten Rollen (`discord.report-ping-role-ids`: `1579441004187090954`, `1579441007177502800`).
+- **Staff-Webseite (`/ea/staff`)**: Eigener Bereich **Reports** unterhalb der Trennlinie in der Sidebar (`Offene Reports`, `Deine Reports`, `Abgeschlossene Reports`) mit Claim/Unclaim, Team-Notizen, 24h-Chatlog des gemeldeten Spielers sowie Annahme/Ablehnung inkl. Live-Sync zu Discord & Minecraft.
 
 ---
 
@@ -60,6 +74,7 @@ Professionelles, netzwerkweites **Ban-, Mute- und Moderationssystem** für **Vel
    - `discord.channels.mute-threads-channel-id`
    - `discord.channels.ban-log-channel-id`
    - `discord.channels.mute-log-channel-id`
+   - `discord.channels.report-threads-channel-id`
    - Optional: `discord.brand-icon-url` (Direktlink zu eurem SWLegende-Logo)
 4. Ingame `/moderation reload` ausführen (oder Proxy neu starten) und mit `/moderation status` prüfen!
 

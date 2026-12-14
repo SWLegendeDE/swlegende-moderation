@@ -24,6 +24,7 @@ public class ConfigManager {
     private volatile Map<String, Object> root = Collections.emptyMap();
     private volatile Map<Integer, ReasonTemplate> banReasons = Collections.emptyMap();
     private volatile Map<Integer, ReasonTemplate> muteReasons = Collections.emptyMap();
+    private volatile Map<Integer, ReportReasonTemplate> reportReasons = Collections.emptyMap();
     private volatile Set<String> blockedMuteCommands = Collections.emptySet();
     private volatile ZoneId zoneId = ZoneId.of("Europe/Berlin");
 
@@ -78,9 +79,10 @@ public class ConfigManager {
 
         this.banReasons = Collections.unmodifiableMap(parseReasons("ban-reasons"));
         this.muteReasons = Collections.unmodifiableMap(parseReasons("mute-reasons"));
+        this.reportReasons = Collections.unmodifiableMap(parseReportReasons("report.reasons"));
 
-        logger.info("Konfiguration geladen: {} Ban-Gründe, {} Mute-Gründe, DB-Typ: {}",
-                banReasons.size(), muteReasons.size(), getDatabaseType());
+        logger.info("Konfiguration geladen: {} Ban-Gründe, {} Mute-Gründe, {} Report-Gründe, DB-Typ: {}",
+                banReasons.size(), muteReasons.size(), reportReasons.size(), getDatabaseType());
     }
 
     private Map<Integer, ReasonTemplate> parseReasons(String sectionKey) {
@@ -102,6 +104,40 @@ public class ConfigManager {
             } catch (Exception ex) {
                 logger.warn("Ungültiger Eintrag in '{}' mit Key '{}': {}", sectionKey, entry.getKey(), ex.getMessage());
             }
+        }
+        return result;
+    }
+
+    private Map<Integer, ReportReasonTemplate> parseReportReasons(String sectionKey) {
+        Map<Integer, ReportReasonTemplate> result = new TreeMap<>();
+        Object sectionObj = getPath(sectionKey);
+        if (sectionObj instanceof Map<?, ?> section) {
+            for (Map.Entry<?, ?> entry : section.entrySet()) {
+                try {
+                    int id = Integer.parseInt(String.valueOf(entry.getKey()).trim());
+                    if (!(entry.getValue() instanceof Map<?, ?> item)) {
+                        continue;
+                    }
+                    String key = item.get("key") != null ? String.valueOf(item.get("key")).trim().toUpperCase(Locale.ROOT) : "SONSTIGES";
+                    String name = item.get("name") != null ? String.valueOf(item.get("name")).trim() : key;
+                    String material = item.get("material") != null ? String.valueOf(item.get("material")).trim().toUpperCase(Locale.ROOT) : "PAPER";
+                    int slot = item.get("slot") instanceof Number n ? n.intValue() : (9 + Math.min(id, 7));
+                    String color = item.get("color") != null ? String.valueOf(item.get("color")).trim() : "#FF5555";
+                    String description = item.get("description") != null ? String.valueOf(item.get("description")).trim() : "";
+                    result.put(id, new ReportReasonTemplate(id, key, name, material, slot, color, description));
+                } catch (Exception ex) {
+                    logger.warn("Ungültiger Eintrag in '{}' mit Key '{}': {}", sectionKey, entry.getKey(), ex.getMessage());
+                }
+            }
+        }
+        if (result.isEmpty()) {
+            result.put(1, new ReportReasonTemplate(1, "CLIENT-MODS", "Hacking / Client-Mods", "IRON_SWORD", 10, "#FF5555", "Unerlaubte Modifikationen, KillAura, Fly, Reach"));
+            result.put(2, new ReportReasonTemplate(2, "CHAT", "Chatverhalten", "PAPER", 11, "#FFAA00", "Beleidigungen, Spam, Werbung oder Provokation"));
+            result.put(3, new ReportReasonTemplate(3, "BUG-USING", "Bugusing", "PISTON", 12, "#F59E0B", "Ausnutzen von Spielfehlern oder Glitches"));
+            result.put(4, new ReportReasonTemplate(4, "TEAMING", "Teaming", "GOLDEN_APPLE", 13, "#FACC15", "Unerlaubtes Teaming mit gegnerischen Spielern"));
+            result.put(5, new ReportReasonTemplate(5, "SKIN", "Unangemessener Skin", "LEATHER_CHESTPLATE", 14, "#EC4899", "Anstößiger oder verbotener Skin"));
+            result.put(6, new ReportReasonTemplate(6, "USERNAME", "Unangemessener Name", "NAME_TAG", 15, "#A855F7", "Beleidigender oder unzulässiger Spielername"));
+            result.put(7, new ReportReasonTemplate(7, "BEHAVIOUR", "Fehlverhalten", "BARRIER", 16, "#EF4444", "Trolling, Griefing oder sonstiges Fehlverhalten"));
         }
         return result;
     }
@@ -237,8 +273,64 @@ public class ConfigManager {
         return getString("discord.channels.chatlog-channel-id", "").trim();
     }
 
+    public String getDiscordReportThreadsChannelId() {
+        return getString("discord.channels.report-threads-channel-id", "").trim();
+    }
+
     public List<String> getDiscordAppealPingRoleIds() {
         return getStringList("discord.appeal-ping-role-ids", List.of());
+    }
+
+    public List<String> getDiscordReportPingRoleIds() {
+        return getStringList("discord.report-ping-role-ids", List.of("1579441004187090954", "1579441007177502800"));
+    }
+
+    // -------------------------------------------------------------------------
+    // Report-System
+    // -------------------------------------------------------------------------
+
+    public boolean isReportEnabled() {
+        return getBoolean("report.enabled", true);
+    }
+
+    public int getReportCooldownSeconds() {
+        return Math.max(0, getInt("report.cooldown-seconds", 60));
+    }
+
+    public String getReportGuiTitle() {
+        return getString("report.gui-title", "<gradient:#FF2020:#2B0505><bold>Report</bold></gradient> <dark_gray>» <red>{target}");
+    }
+
+    public Map<Integer, ReportReasonTemplate> getReportReasons() {
+        return reportReasons;
+    }
+
+    public Optional<ReportReasonTemplate> findReportReason(String input) {
+        if (input == null || input.isBlank()) {
+            return Optional.empty();
+        }
+        String trimmed = input.trim();
+        try {
+            int id = Integer.parseInt(trimmed);
+            ReportReasonTemplate byId = reportReasons.get(id);
+            if (byId != null) {
+                return Optional.of(byId);
+            }
+        } catch (NumberFormatException ignored) {
+        }
+        String lower = trimmed.toLowerCase(Locale.ROOT);
+        for (ReportReasonTemplate reason : reportReasons.values()) {
+            if (reason.key().equalsIgnoreCase(trimmed)
+                    || reason.displayName().equalsIgnoreCase(trimmed)
+                    || reason.key().replace("-", "").equalsIgnoreCase(lower.replace("-", ""))) {
+                return Optional.of(reason);
+            }
+        }
+        return Optional.empty();
+    }
+
+    public String getReportPrefix() {
+        return getString("messages.report-prefix", "<gradient:#FF2020:#2B0505><bold>Report</bold></gradient> <dark_gray>»</dark_gray> ");
     }
 
     // -------------------------------------------------------------------------

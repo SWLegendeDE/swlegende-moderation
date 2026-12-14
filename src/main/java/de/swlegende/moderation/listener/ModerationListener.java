@@ -25,6 +25,7 @@ import de.swlegende.moderation.service.ModerationService;
 import de.swlegende.moderation.service.NickService;
 import de.swlegende.moderation.service.NotifyService;
 import de.swlegende.moderation.service.PlayerStatsService;
+import de.swlegende.moderation.service.ReportService;
 import de.swlegende.moderation.util.Permissions;
 import org.slf4j.Logger;
 
@@ -40,7 +41,7 @@ import java.util.concurrent.ExecutorService;
 
 /**
  * Velocity Event-Listener zur Durchsetzung von Bans beim Join, Mutes im Chat & bei Chat-Befehlen
- * sowie dem verpflichtenden Server-Resourcepack und Nick-Sync.
+ * sowie dem verpflichtenden Server-Resourcepack, Nick-Sync und Report-GUI-Sync.
  */
 public class ModerationListener {
 
@@ -52,6 +53,7 @@ public class ModerationListener {
     private final NotifyService notifyService;
     private final PlayerStatsService playerStatsService;
     private final NickService nickService;
+    private final ReportService reportService;
     private final ExecutorService executor;
     private final Logger logger;
     private final Set<UUID> packOfferedPlayers = ConcurrentHashMap.newKeySet();
@@ -65,6 +67,7 @@ public class ModerationListener {
             NotifyService notifyService,
             PlayerStatsService playerStatsService,
             NickService nickService,
+            ReportService reportService,
             ExecutorService executor,
             Logger logger
     ) {
@@ -76,6 +79,7 @@ public class ModerationListener {
         this.notifyService = notifyService;
         this.playerStatsService = playerStatsService;
         this.nickService = nickService;
+        this.reportService = reportService;
         this.executor = executor;
         this.logger = logger;
     }
@@ -279,6 +283,10 @@ public class ModerationListener {
                 return;
             }
             nickService.toggleNickAsync(player);
+            return;
+        }
+        if (reportService != null && reportService.handleBackendPluginMessage(player, payload)) {
+            event.setResult(PluginMessageEvent.ForwardResult.handled());
         }
     }
 
@@ -290,6 +298,9 @@ public class ModerationListener {
         moderationService.evictPlayer(uuid);
         notifyService.evict(uuid);
         nickService.evict(uuid);
+        if (reportService != null) {
+            reportService.evictPlayer(uuid);
+        }
     }
 
     private static String extractIp(InetSocketAddress address) {

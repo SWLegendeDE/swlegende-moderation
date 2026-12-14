@@ -87,7 +87,8 @@ public final class PermissionsExportService {
             sb.append("  /discord (/dc)              - Anklickbarer Discord-Invite-Link\n");
             sb.append("  /namemc (/nmc)              - Anklickbarer SWLegende.de NameMC-Link\n");
             sb.append("  /ping                       - Eigenen Ping anzeigen\n");
-            sb.append("  /verify (/link, /ea)        - Account für swlegende.de/ea verknüpfen\n\n");
+            sb.append("  /verify (/link, /ea)        - Account für swlegende.de/ea verknüpfen\n");
+            sb.append("  /report <Spieler> [Grund]   - Spieler wegen Regelverstoß melden (GUI / Chat)\n\n");
 
             // 6. LuckPerms (Velocity)
             sb.append("[6] LuckPerms Velocity\n");
@@ -158,7 +159,7 @@ public final class PermissionsExportService {
             sb.append("[1] default (Spieler) - Weight: 1\n");
             sb.append("--------------------------------------------------------------------------------\n");
             sb.append("  (Keine speziellen Permissions nötig — /playtime, /rang, /bananen, /discord,\n");
-            sb.append("   /namemc, /ping, /verify und /spawn sind automatisch für alle freigeschaltet.)\n\n");
+            sb.append("   /namemc, /ping, /verify, /report und /spawn sind automatisch für alle freigeschaltet.)\n\n");
 
             sb.append("[2] monster - Weight: 91\n");
             sb.append("--------------------------------------------------------------------------------\n");
@@ -199,6 +200,8 @@ public final class PermissionsExportService {
             sb.append("    - moderation.history          (Strafverlauf in /check)\n");
             sb.append("    - moderation.notify           (Team-Benachrichtigungen /notify)\n");
             sb.append("    - moderation.chatlog          (24h-Chatlog /chatlog)\n");
+            sb.append("    - moderation.report.see       (Reports sehen & /reports)\n");
+            sb.append("    - moderation.report.manage    (Reports ingame bearbeiten)\n");
             sb.append("    - swlegende.nick.use          (Nick-System nutzen)\n");
             sb.append("    - swlegende.nick.realname     (Echten Spieler hinter Nick sehen /realname)\n");
             sb.append("    - swlegende.wartung.bypass    (Während Wartungen joinen — KEIN Wartung-Admin)\n");
@@ -215,6 +218,8 @@ public final class PermissionsExportService {
             sb.append("    /lpv group moderator permission set moderation.history true\n");
             sb.append("    /lpv group moderator permission set moderation.notify true\n");
             sb.append("    /lpv group moderator permission set moderation.chatlog true\n");
+            sb.append("    /lpv group moderator permission set moderation.report.see true\n");
+            sb.append("    /lpv group moderator permission set moderation.report.manage true\n");
             sb.append("    /lpv group moderator permission set swlegende.nick.use true\n");
             sb.append("    /lpv group moderator permission set swlegende.nick.realname true\n");
             sb.append("    /lpv group moderator permission set swlegende.wartung.bypass true\n\n");
@@ -229,6 +234,7 @@ public final class PermissionsExportService {
             sb.append("    - moderation.ban.bypass       (Schutz vor Bans)\n");
             sb.append("    - moderation.mute.bypass      (Schutz vor Mutes)\n");
             sb.append("    - moderation.kick.bypass      (Schutz vor Kicks)\n");
+            sb.append("    - moderation.report.bypass    (Schutz vor /report)\n");
             sb.append("    - swlegende.wartung.bypass    (Während Wartungen joinen — jedes Teammitglied)\n");
             sb.append("    - swlegende.wartung.admin     (Wartungsmodus an-/ausschalten /wartung)\n");
             sb.append("    - velocity.command.glist      (Online-Spielerliste /glist)\n");
@@ -241,6 +247,7 @@ public final class PermissionsExportService {
             sb.append("    /lpv group seniormoderator permission set moderation.ban.bypass true\n");
             sb.append("    /lpv group seniormoderator permission set moderation.mute.bypass true\n");
             sb.append("    /lpv group seniormoderator permission set moderation.kick.bypass true\n");
+            sb.append("    /lpv group seniormoderator permission set moderation.report.bypass true\n");
             sb.append("    /lpv group seniormoderator permission set swlegende.wartung.bypass true\n");
             sb.append("    /lpv group seniormoderator permission set swlegende.wartung.admin true\n");
             sb.append("    /lpv group seniormoderator permission set velocity.command.glist true\n");

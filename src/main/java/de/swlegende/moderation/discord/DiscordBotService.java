@@ -2,6 +2,7 @@ package de.swlegende.moderation.discord;
 
 import de.swlegende.moderation.config.ConfigManager;
 import de.swlegende.moderation.database.PunishmentRepository;
+import de.swlegende.moderation.model.PlayerReport;
 import de.swlegende.moderation.model.Punishment;
 import de.swlegende.moderation.model.PunishmentType;
 import de.swlegende.moderation.util.DurationUtil;
@@ -566,6 +567,154 @@ public class DiscordBotService {
                     err -> logger.warn("Konnte Chatlog #{} nicht in Kanal {} senden: {}", snapshotId, channelId, err.getMessage())
             );
         }
+    }
+
+    // -------------------------------------------------------------------------
+    // Report-System (Thread + Embed + Rollen-Pings unter dem Embed)
+    // -------------------------------------------------------------------------
+
+    public void logNewReport(PlayerReport report) {
+        JDA current = this.jda;
+        if (current == null || report == null) {
+            return;
+        }
+        String channelId = config.getDiscordReportThreadsChannelId();
+        TextChannel parent = resolveTextChannel(current, channelId, "Report-Thread-Kanal");
+        if (parent == null) {
+            return;
+        }
+
+        String threadName = "Report-" + report.targetName() + "-" + report.id();
+        if (threadName.length() > 100) {
+            threadName = threadName.substring(0, 100);
+        }
+
+        MessageEmbed embed = buildReportEmbed(report, null);
+        String pingContent = buildRolePingLine(config.getDiscordReportPingRoleIds());
+
+        parent.createThreadChannel(threadName).queue(
+                thread -> thread.sendMessageEmbeds(embed).queue(
+                        embedMsg -> {
+                            executor.execute(() -> {
+                                try {
+                                    repository.updateReportDiscordInfo(report.id(), thread.getId(), embedMsg.getId());
+                                } catch (SQLException ex) {
+                                    logger.warn("Konnte Discord-Thread/Message-ID für Report #{} nicht speichern: {}", report.id(), ex.getMessage());
+                                }
+                            });
+                            // Rollen-Pings direkt unter dem Embed senden (exakt wie auf dem Referenz-Screenshot)
+                            if (!pingContent.isEmpty()) {
+                                thread.sendMessage(pingContent).queue(
+                                        null,
+                                        err -> logger.warn("Konnte Report-Rollen-Ping nicht in Thread {} senden: {}", thread.getId(), err.getMessage())
+                                );
+                            }
+                        },
+                        err -> logger.warn("Konnte Report-Embed nicht in Thread {} senden: {}", thread.getId(), err.getMessage())
+                ),
+                err -> logger.warn("Konnte Report-Thread '{}' in Kanal {} nicht erstellen: {}",
+                        threadName, channelId, err.getMessage())
+        );
+    }
+
+    public void updateReportStatus(PlayerReport report, String staffName) {
+        JDA current = this.jda;
+        if (current == null || report == null) {
+            return;
+        }
+        String threadId = report.discordThreadId();
+        if (threadId == null || threadId.isBlank()) {
+            return;
+        }
+        ThreadChannel thread = current.getThreadChannelById(threadId);
+        if (thread == null) {
+            return;
+        }
+
+        MessageEmbed updatedEmbed = buildReportEmbed(report, staffName);
+        Runnable performUpdate = () -> {
+            if (report.discordMessageId() != null && !report.discordMessageId().isBlank()) {
+                thread.editMessageEmbedsById(report.discordMessageId(), updatedEmbed).queue(
+                        null,
+                        err -> logger.warn("Konnte Report-Embed für Report #{} nicht aktualisieren: {}", report.id(), err.getMessage())
+                );
+            }
+        };
+
+        if (thread.isArchived()) {
+            thread.getManager().setArchived(false).queue(v -> performUpdate.run(), err -> {});
+        } else {
+            performUpdate.run();
+        }
+    }
+
+    private MessageEmbed buildReportEmbed(PlayerReport report, String staffOverride) {
+        String brandName = config.getDiscordBrandName();
+        String footerText = config.getDiscordFooterText();
+        String iconUrl = nullableUrl(config.getDiscordBrandIconUrl());
+        String avatarUrl = buildAvatarUrl(report.targetUuid(), report.targetName());
+
+        String normalizedStatus = report.status() == null ? "OPEN" : report.status().toUpperCase();
+        String staffName = (staffOverride != null && !staffOverride.isBlank()) ? staffOverride : report.claimedByName();
+        String staffSuffix = (staffName != null && !staffName.isBlank()) ? " (von " + staffName + ")" : "";
+
+        Color embedColor;
+        String statusText;
+        switch (normalizedStatus) {
+            case "IN_PROGRESS" -> {
+                embedColor = new Color(0xF59E0B);
+                statusText = "\uD83D\uDFE1 In Bearbeitung" + staffSuffix;
+            }
+            case "ACCEPTED" -> {
+                embedColor = new Color(0x22C55E);
+                statusText = "\u2705 Angenommen" + staffSuffix;
+            }
+            case "DENIED" -> {
+                embedColor = new Color(0xEF4444);
+                statusText = "\u274C Abgelehnt" + staffSuffix;
+            }
+            default -> {
+                embedColor = new Color(0xFF0000);
+                statusText = "\uD83D\uDFE2 Offen";
+            }
+        }
+
+        EmbedBuilder eb = new EmbedBuilder()
+                .setColor(embedColor)
+                .setAuthor(brandName, null, iconUrl)
+                .setTitle("Report - " + report.targetName())
+                .setDescription("Alle Informationen über diesen Report")
+                .addField("Spielername", report.targetName(), true)
+                .addField("Ersteller", report.reporterName(), true)
+                .addField("Grund", report.reason(), true)
+                .addField("Servername", report.serverName(), true)
+                .addField("Report-ID", "#" + report.id(), true)
+                .addField("Status", statusText, true)
+                .addField("Team-Dashboard", "[Report im Panel öffnen](https://swlegende.de/ea/staff)", false)
+                .setFooter(footerText, iconUrl)
+                .setTimestamp(Instant.ofEpochMilli(report.createdAt()));
+
+        if (avatarUrl != null) {
+            eb.setThumbnail(avatarUrl);
+        }
+        return eb.build();
+    }
+
+    private static String buildRolePingLine(List<String> roleIds) {
+        if (roleIds == null || roleIds.isEmpty()) {
+            return "";
+        }
+        StringBuilder sb = new StringBuilder();
+        for (String roleId : roleIds) {
+            String trimmed = roleId == null ? "" : roleId.trim();
+            if (!trimmed.isEmpty()) {
+                if (!sb.isEmpty()) {
+                    sb.append(" ");
+                }
+                sb.append("<@&").append(trimmed).append(">");
+            }
+        }
+        return sb.toString();
     }
 
     // -------------------------------------------------------------------------

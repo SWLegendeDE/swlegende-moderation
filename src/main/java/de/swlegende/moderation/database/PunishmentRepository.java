@@ -1,6 +1,7 @@
 package de.swlegende.moderation.database;
 
 import de.swlegende.moderation.model.PlayerProfile;
+import de.swlegende.moderation.model.PlayerReport;
 import de.swlegende.moderation.model.Punishment;
 import de.swlegende.moderation.model.PunishmentType;
 
@@ -631,6 +632,154 @@ public class PunishmentRepository {
             ps.executeUpdate();
         }
         return getOrCreatePlayerStats(uuid, username).playtimeSeconds();
+    }
+
+    // -------------------------------------------------------------------------
+    // Reports
+    // -------------------------------------------------------------------------
+
+    public PlayerReport insertReport(
+            UUID targetUuid,
+            String targetName,
+            UUID reporterUuid,
+            String reporterName,
+            String reason,
+            String serverName,
+            long now
+    ) throws SQLException {
+        String sql = """
+                INSERT INTO moderation_reports (
+                    target_uuid, target_name, reporter_uuid, reporter_name,
+                    reason, server_name, status, created_at, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, 'OPEN', ?, ?)
+                """;
+        try (Connection conn = db.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql, Statement.RETURN_GENERATED_KEYS)) {
+            ps.setString(1, targetUuid.toString());
+            ps.setString(2, targetName);
+            ps.setString(3, reporterUuid.toString());
+            ps.setString(4, reporterName);
+            ps.setString(5, reason);
+            ps.setString(6, serverName);
+            ps.setLong(7, now);
+            ps.setLong(8, now);
+            ps.executeUpdate();
+            long id = 0L;
+            try (ResultSet keys = ps.getGeneratedKeys()) {
+                if (keys.next()) {
+                    id = keys.getLong(1);
+                }
+            }
+            return new PlayerReport(
+                    id, targetUuid, targetName, reporterUuid, reporterName,
+                    reason, serverName, "OPEN", null, null, null, null,
+                    null, null, now, now
+            );
+        }
+    }
+
+    public Optional<PlayerReport> findReportById(long reportId) throws SQLException {
+        String sql = "SELECT * FROM moderation_reports WHERE id = ? LIMIT 1";
+        try (Connection conn = db.getConnection(); PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setLong(1, reportId);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (rs.next()) {
+                    return Optional.of(mapReportRow(rs));
+                }
+            }
+        }
+        return Optional.empty();
+    }
+
+    public boolean hasOpenReport(UUID reporterUuid, UUID targetUuid) throws SQLException {
+        String sql = """
+                SELECT 1 FROM moderation_reports
+                WHERE reporter_uuid = ? AND target_uuid = ? AND status IN ('OPEN', 'IN_PROGRESS')
+                LIMIT 1
+                """;
+        try (Connection conn = db.getConnection(); PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setString(1, reporterUuid.toString());
+            ps.setString(2, targetUuid.toString());
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next();
+            }
+        }
+    }
+
+    public List<PlayerReport> findOpenReports(int limit) throws SQLException {
+        String sql = """
+                SELECT * FROM moderation_reports
+                WHERE status IN ('OPEN', 'IN_PROGRESS')
+                ORDER BY created_at DESC
+                LIMIT ?
+                """;
+        List<PlayerReport> result = new ArrayList<>();
+        try (Connection conn = db.getConnection(); PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setInt(1, Math.max(1, limit));
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    result.add(mapReportRow(rs));
+                }
+            }
+        }
+        return result;
+    }
+
+    public void updateReportDiscordInfo(long reportId, String threadId, String messageId) throws SQLException {
+        String sql = "UPDATE moderation_reports SET discord_thread_id = ?, discord_message_id = ? WHERE id = ?";
+        try (Connection conn = db.getConnection(); PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setString(1, threadId);
+            ps.setString(2, messageId);
+            ps.setLong(3, reportId);
+            ps.executeUpdate();
+        }
+    }
+
+    public boolean updateReportStatusIngame(
+            long reportId,
+            String status,
+            String staffName,
+            String decisionType,
+            String decisionNote,
+            long now
+    ) throws SQLException {
+        String sql = """
+                UPDATE moderation_reports
+                SET status = ?, claimed_by_name = ?, decision_type = ?, decision_note = ?, updated_at = ?
+                WHERE id = ?
+                """;
+        try (Connection conn = db.getConnection(); PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setString(1, status);
+            ps.setString(2, staffName);
+            ps.setString(3, decisionType);
+            ps.setString(4, decisionNote);
+            ps.setLong(5, now);
+            ps.setLong(6, reportId);
+            return ps.executeUpdate() > 0;
+        }
+    }
+
+    private PlayerReport mapReportRow(ResultSet rs) throws SQLException {
+        long claimedByIdVal = rs.getLong("claimed_by_id");
+        Long claimedById = rs.wasNull() ? null : claimedByIdVal;
+        return new PlayerReport(
+                rs.getLong("id"),
+                UUID.fromString(rs.getString("target_uuid")),
+                rs.getString("target_name"),
+                UUID.fromString(rs.getString("reporter_uuid")),
+                rs.getString("reporter_name"),
+                rs.getString("reason"),
+                rs.getString("server_name"),
+                rs.getString("status"),
+                claimedById,
+                rs.getString("claimed_by_name"),
+                rs.getString("decision_type"),
+                rs.getString("decision_note"),
+                rs.getString("discord_thread_id"),
+                rs.getString("discord_message_id"),
+                rs.getLong("created_at"),
+                rs.getLong("updated_at")
+        );
     }
 
     // -------------------------------------------------------------------------

@@ -44,11 +44,16 @@ public final class Permissions {
     public static final String SHORTEN_MUTE = "moderation.shorten.mute";
     public static final String SHORTEN_ALL = "moderation.shorten.*";
 
-    // Info / History / Notify / Chatlog / Admin
+    // Info / History / Notify / Chatlog / Report / Admin
     public static final String CHECK = "moderation.check";
     public static final String HISTORY = "moderation.history";
     public static final String NOTIFY = "moderation.notify";
     public static final String CHATLOG = "moderation.chatlog";
+    public static final String REPORT_SEE = "moderation.report.see";
+    public static final String REPORT_MANAGE = "moderation.report.manage";
+    public static final String REPORT_BYPASS = "moderation.report.bypass";
+    public static final String REPORT_COOLDOWN_BYPASS = "moderation.report.cooldown.bypass";
+    public static final String REPORT_ALL = "moderation.report.*";
     public static final String BANANEN_SET = "swlegende.bananen.set";
     public static final String BANANEN_ADD = "swlegende.bananen.add";
     public static final String BANANEN_REMOVE = "swlegende.bananen.remove";
@@ -160,6 +165,22 @@ public final class Permissions {
         return checkWithParents(source, NICK_REALNAME, NICK_ALL, ADMIN, ALL);
     }
 
+    public static boolean canSeeReports(CommandSource source) {
+        return checkWithParents(source, REPORT_SEE, REPORT_MANAGE, REPORT_ALL, ADMIN, ALL);
+    }
+
+    public static boolean canManageReports(CommandSource source) {
+        return checkWithParents(source, REPORT_MANAGE, REPORT_ALL, ADMIN, ALL);
+    }
+
+    public static boolean hasReportBypass(CommandSource source) {
+        return checkWithParents(source, REPORT_BYPASS, REPORT_ALL, ALL);
+    }
+
+    public static boolean hasReportCooldownBypass(CommandSource source) {
+        return checkWithParents(source, REPORT_COOLDOWN_BYPASS, REPORT_ALL, ADMIN, ALL);
+    }
+
     private static boolean checkWithParents(CommandSource source, String specific, String... parents) {
         Tristate specificState = source.getPermissionValue(specific);
         if (specificState == Tristate.FALSE) {
@@ -205,11 +226,17 @@ public final class Permissions {
                 "moderation.history - Strafverlauf in /check einsehen",
                 "moderation.notify - Team-Benachrichtigungen (/notify on|off)",
                 "moderation.chatlog - 24h-Chatlog erstellen & an Discord senden (/chatlog <Spieler>)",
+                "moderation.report.see - Live-Report-Benachrichtigungen sehen & /reports einsehen",
+                "moderation.report.manage - Reports ingame bearbeiten/schließen (/reports)",
+                "moderation.report.bypass - Schutz davor, per /report gemeldet zu werden",
+                "moderation.report.cooldown.bypass - Kein Cooldown beim Melden per /report",
+                "moderation.report.* - Vollzugriff auf das Report-System",
                 "swlegende.bananen.set - Bananen setzen (/bananen set <Spieler> <Anzahl>)",
                 "swlegende.bananen.add - Bananen geben (/bananen add <Spieler> <Anzahl>)",
                 "swlegende.bananen.remove - Bananen entfernen (/bananen remove <Spieler> <Anzahl>)",
                 "swlegende.bananen.* - Vollzugriff auf Bananen-Verwaltung",
                 "swlegende.scoreboard.reload - Scoreboard live neu laden (/scoreboard reload)",
+                "swlegende.scoreboard.* - Vollzugriff auf Scoreboard-Verwaltung",
                 "swlegende.nick.use - Nick-System nutzen (/nick, /unnick, Hotbar-Slot 7)",
                 "swlegende.nick.custom - Freien Wunsch-Nickname wählen (/nick <Name>)",
                 "swlegende.nick.realname - Echten Spielernamen hinter Nick anzeigen (/realname <Nick>)",

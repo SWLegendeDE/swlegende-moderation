@@ -73,5 +73,22 @@ class ConfigManagerTest {
         assertEquals("12h 0m 0s", mutes.get(7).formattedDuration());
         assertEquals("MUTE BYPASS", mutes.get(8).name());
         assertEquals("∞", mutes.get(8).formattedDuration());
+
+        // Verify Report-System config & Ping Roles
+        assertTrue(config.isReportEnabled());
+        assertEquals(60, config.getReportCooldownSeconds());
+        assertEquals(
+                java.util.List.of("1579441004187090954", "1579441007177502800"),
+                config.getDiscordReportPingRoleIds()
+        );
+        assertEquals(7, config.getReportReasons().size());
+        assertEquals("IRON_SWORD", config.getReportReasons().get(1).material());
+        assertEquals("CLIENT-MODS", config.getReportReasons().get(1).key());
+        assertEquals("PAPER", config.getReportReasons().get(2).material());
+        assertEquals("CHAT", config.getReportReasons().get(2).key());
+        assertEquals("PISTON", config.getReportReasons().get(3).material());
+        assertEquals("BUG-USING", config.getReportReasons().get(3).key());
+        assertTrue(config.findReportReason("CLIENT-MODS").isPresent());
+        assertTrue(config.findReportReason("1").isPresent());
     }
 }

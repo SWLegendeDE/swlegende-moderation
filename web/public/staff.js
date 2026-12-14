@@ -5,8 +5,11 @@
     staff: null,
     tab: 'open',
     appeals: { open: [], mine: [], closed: [] },
+    reports: { open: [], mine: [], closed: [] },
     currentAppealId: null,
+    currentReportId: null,
     pendingDecision: null,
+    pendingReportDecision: null,
     pollTimer: null
   };
 
@@ -42,6 +45,10 @@
     return type === 'BAN' ? 'Bann' : 'Chatbann';
   }
 
+  function isReportTab(tab) {
+    return tab === 'reports_open' || tab === 'reports_mine' || tab === 'reports_closed';
+  }
+
   async function api(url, opts = {}) {
     const res = await fetch(url, {
       headers: { 'Content-Type': 'application/json' },
@@ -74,9 +81,11 @@
     $('staffAvatar').src = me.staff.avatarUrl;
     $('staffMcName').textContent = me.staff.mcUsername;
     $('staffRoleBadge').textContent = me.staff.role === 'ADMIN' ? 'Admin' : 'Mod';
-    $('navAccountsBtn').classList.toggle('hidden', me.staff.role !== 'ADMIN');
+    const isAdmin = me.staff.role === 'ADMIN';
+    $('navAccountsBtn').classList.toggle('hidden', !isAdmin);
+    $('navAccountsDivider').classList.toggle('hidden', !isAdmin);
 
-    await refreshAppeals();
+    await Promise.all([refreshAppeals(), refreshReports()]);
     switchTab('open');
   }
 
@@ -86,8 +95,27 @@
     $('countOpen').textContent = data.open.length;
     $('countMine').textContent = data.mine.length;
     $('countClosed').textContent = data.closed.length;
-    if (['open', 'mine', 'closed'].includes(state.tab) && $('staffDetailSection').classList.contains('hidden')) {
+    if (
+      ['open', 'mine', 'closed'].includes(state.tab) &&
+      $('staffDetailSection').classList.contains('hidden') &&
+      $('staffReportDetailSection').classList.contains('hidden')
+    ) {
       renderAppealsList();
+    }
+  }
+
+  async function refreshReports() {
+    const data = await api('/ea/api/staff/reports');
+    state.reports = data;
+    $('countReportsOpen').textContent = data.open.length;
+    $('countReportsMine').textContent = data.mine.length;
+    $('countReportsClosed').textContent = data.closed.length;
+    if (
+      isReportTab(state.tab) &&
+      $('staffDetailSection').classList.contains('hidden') &&
+      $('staffReportDetailSection').classList.contains('hidden')
+    ) {
+      renderReportsList();
     }
   }
 
@@ -95,6 +123,7 @@
     stopPoll();
     state.tab = tab;
     state.currentAppealId = null;
+    state.currentReportId = null;
 
     document.querySelectorAll('.nav-btn').forEach(btn => {
       btn.classList.toggle('active', btn.dataset.tab === tab);
@@ -104,16 +133,22 @@
       open: 'Offene Entbannungsanträge',
       mine: 'Deine Entbannungsanträge',
       closed: 'Abgeschlossene Anträge',
+      reports_open: 'Offene Reports',
+      reports_mine: 'Deine Reports',
+      reports_closed: 'Abgeschlossene Reports',
       accounts: 'Team-Konten verwalten'
     };
     $('staffPageTitle').textContent = titles[tab] || 'Dashboard';
 
     $('staffDetailSection').classList.add('hidden');
+    $('staffReportDetailSection').classList.add('hidden');
     $('staffAccountsSection').classList.toggle('hidden', tab !== 'accounts');
     $('staffListSection').classList.toggle('hidden', tab === 'accounts');
 
     if (tab === 'accounts') {
       loadAccounts();
+    } else if (isReportTab(tab)) {
+      refreshReports().then(renderReportsList);
     } else {
       refreshAppeals().then(renderAppealsList);
     }
@@ -160,6 +195,48 @@
     });
   }
 
+  function renderReportsList() {
+    const bucket = state.tab.replace('reports_', '');
+    const list = state.reports[bucket] || [];
+    const container = $('staffAppealsContainer');
+
+    if (list.length === 0) {
+      const emptyTexts = {
+        open: 'Aktuell gibt es keine offenen Reports.',
+        mine: 'Du hast aktuell keine geclaimten Reports.',
+        closed: 'Noch keine abgeschlossenen Reports vorhanden.'
+      };
+      container.innerHTML = `<div class="empty-state">${emptyTexts[bucket]}</div>`;
+      return;
+    }
+
+    container.innerHTML = list.map(r => `
+      <div class="staff-appeal-row" data-report-id="${r.id}">
+        <div class="staff-appeal-player">
+          <img src="${escapeHtml(r.targetAvatarUrl)}" alt="Kopf" />
+          <div>
+            <div style="font-weight:700;">
+              ${escapeHtml(r.targetName)}
+              <span style="color:var(--text-muted);font-weight:500;"> • Report #${r.id} • ${escapeHtml(r.serverName)}</span>
+            </div>
+            <div style="font-size:0.84rem;color:var(--text-muted);">
+              Grund: <span style="color:#ff6b6b;font-weight:600;">${escapeHtml(r.reason || '-')}</span>
+              • Gemeldet von <span style="color:#38bdf8;font-weight:600;">${escapeHtml(r.reporterName)}</span>
+              • ${formatDateTime(r.createdAt)}
+            </div>
+          </div>
+        </div>
+        <div style="display:flex;align-items:center;gap:10px;">
+          ${statusBadge(r.status)}
+        </div>
+      </div>
+    `).join('');
+
+    container.querySelectorAll('[data-report-id]').forEach(row => {
+      row.onclick = () => openReport(Number(row.dataset.reportId));
+    });
+  }
+
   function renderDecisionBanner(msg) {
     const titles = {
       ACCEPT: 'Entbannungsantrag angenommen!',
@@ -177,6 +254,22 @@
     `;
   }
 
+  function renderReportDecisionBanner(note) {
+    const titles = {
+      ACCEPT: 'Report bestätigt & abgeschlossen!',
+      DENY: 'Report abgelehnt'
+    };
+    return `
+      <div class="decision-card ${escapeHtml(note.decisionType || '')}">
+        <img src="/ea/assets/SWLegendeDE.png" alt="SWLegende.de Logo" />
+        <div class="decision-server">SWLegende.de</div>
+        <h3 class="decision-title">${escapeHtml(titles[note.decisionType] || 'Entscheidung')}</h3>
+        <p class="decision-body">${escapeHtml(note.content)}</p>
+        <div class="chat-meta">${escapeHtml(note.senderLabel)} • ${formatDateTime(note.createdAt)}</div>
+      </div>
+    `;
+  }
+
   function categoryLabel(cat) {
     return cat === 'MISTAKE' ? 'Es gab einen Fehler' : 'Entschuldigung';
   }
@@ -189,6 +282,7 @@
 
   async function openAppeal(appealId, silent = false) {
     state.currentAppealId = appealId;
+    state.currentReportId = null;
     const data = await api(`/ea/api/staff/appeals/${appealId}`);
     const { appeal, punishment, messages, chatlog, chatlogSnapshotId } = data;
 
@@ -306,11 +400,132 @@
     if (!silent) {
       $('staffListSection').classList.add('hidden');
       $('staffAccountsSection').classList.add('hidden');
+      $('staffReportDetailSection').classList.add('hidden');
       $('staffDetailSection').classList.remove('hidden');
       stopPoll();
       state.pollTimer = setInterval(() => {
         if (state.currentAppealId === appealId) {
           openAppeal(appealId, true).catch(() => {});
+        }
+      }, 5000);
+    }
+  }
+
+  async function openReport(reportId, silent = false) {
+    state.currentReportId = reportId;
+    state.currentAppealId = null;
+    const data = await api(`/ea/api/staff/reports/${reportId}`);
+    const { report, notes, chatlog } = data;
+
+    $('reportDetailPlayerAvatar').src = report.targetAvatarUrl;
+    $('reportDetailPlayerName').textContent = report.targetName;
+    $('reportDetailSubtitle').textContent = `Report #${report.id} • ${report.serverName} • Eingereicht am ${formatDateTime(report.createdAt)}`;
+    $('reportDetailStatusBadge').innerHTML = statusBadge(report.status);
+
+    $('staffReportInfoGrid').innerHTML = `
+      <span class="detail-label">Gemeldeter Spieler:</span>
+      <span class="detail-value">${escapeHtml(report.targetName)}</span>
+      <span class="detail-label">Gemeldet von:</span>
+      <span class="detail-value">${escapeHtml(report.reporterName)}</span>
+      <span class="detail-label">Grund:</span>
+      <span class="detail-value reason">${escapeHtml(report.reason)}</span>
+      <span class="detail-label">Servername:</span>
+      <span class="detail-value">${escapeHtml(report.serverName)}</span>
+      <span class="detail-label">Report-ID:</span>
+      <span class="detail-value">#${report.id}</span>
+      ${report.claimedByName ? `
+        <span class="detail-label">Bearbeitet von:</span>
+        <span class="detail-value">${escapeHtml(report.claimedByName)}</span>
+      ` : ''}
+    `;
+
+    const claimArea = $('staffReportClaimActions');
+    claimArea.innerHTML = '';
+    if (report.status === 'OPEN') {
+      const btn = document.createElement('button');
+      btn.className = 'btn btn-primary';
+      btn.textContent = 'Report claimen & bearbeiten';
+      btn.onclick = async () => {
+        btn.disabled = true;
+        try {
+          await api(`/ea/api/staff/reports/${report.id}/claim`, { method: 'POST' });
+          await refreshReports();
+          await openReport(report.id, true);
+        } catch (err) {
+          alert(err.message);
+          btn.disabled = false;
+        }
+      };
+      claimArea.appendChild(btn);
+    } else if (report.status === 'IN_PROGRESS' && (report.isClaimedByMe || state.staff.role === 'ADMIN')) {
+      const btn = document.createElement('button');
+      btn.className = 'btn btn-secondary';
+      btn.textContent = 'Claim freigeben';
+      btn.onclick = async () => {
+        btn.disabled = true;
+        try {
+          await api(`/ea/api/staff/reports/${report.id}/unclaim`, { method: 'POST' });
+          await refreshReports();
+          switchTab('reports_open');
+        } catch (err) {
+          alert(err.message);
+          btn.disabled = false;
+        }
+      };
+      claimArea.appendChild(btn);
+    }
+
+    const canAct = report.status === 'IN_PROGRESS' && (report.isClaimedByMe || state.staff.role === 'ADMIN');
+    $('staffReportDecisionPanel').classList.toggle('hidden', !canAct);
+    $('staffReportNoteBox').classList.toggle('hidden', !canAct);
+
+    const feedEl = $('staffReportNotesFeed');
+    if (!notes || notes.length === 0) {
+      feedEl.innerHTML = '<div class="chatlog-empty">Noch keine Team-Notizen zu diesem Report vorhanden.</div>';
+    } else {
+      feedEl.innerHTML = notes.map(n => {
+        if (n.senderType === 'DECISION') {
+          return renderReportDecisionBanner(n);
+        }
+        return `
+          <div class="chat-msg outgoing">
+            <div class="chat-meta">
+              <span>${escapeHtml(n.senderLabel)}</span>
+              <span>•</span>
+              <span>${formatDateTime(n.createdAt)}</span>
+            </div>
+            <div class="chat-bubble">${escapeHtml(n.content)}</div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    // 24h Chatlog des gemeldeten Spielers
+    const entries = Array.isArray(chatlog) ? chatlog : [];
+    $('staffReportChatlogCount').textContent = `${entries.length} ${entries.length === 1 ? 'Nachricht' : 'Nachrichten'}`;
+    if (entries.length === 0) {
+      $('staffReportChatlogList').innerHTML = '<div class="chatlog-empty">Keine Chat-Nachrichten in den letzten 24 Stunden gefunden.</div>';
+    } else {
+      $('staffReportChatlogList').innerHTML = entries.map(entry => `
+        <div class="chatlog-entry">
+          <div class="chatlog-entry-meta">
+            <span class="chatlog-time">${formatShortTime(entry.createdAt)}</span>
+            <span class="chatlog-server">${escapeHtml(entry.server)}</span>
+          </div>
+          <div class="chatlog-text">${escapeHtml(entry.message)}</div>
+        </div>
+      `).join('');
+    }
+
+    if (!silent) {
+      $('staffListSection').classList.add('hidden');
+      $('staffAccountsSection').classList.add('hidden');
+      $('staffDetailSection').classList.add('hidden');
+      $('staffReportDetailSection').classList.remove('hidden');
+      stopPoll();
+      state.pollTimer = setInterval(() => {
+        if (state.currentReportId === reportId) {
+          openReport(reportId, true).catch(() => {});
         }
       }, 5000);
     }
@@ -369,6 +584,46 @@
     $('decisionModalSubmit').textContent = config.btnText;
     $('decisionModalSubmit').className = config.btnClass;
     $('decisionModal').classList.remove('hidden');
+  }
+
+  function openReportDecisionModal(type) {
+    state.pendingReportDecision = type;
+    $('reportDecisionModalError').classList.add('hidden');
+    $('reportDecisionNoteInput').value = '';
+
+    const config = {
+      ACCEPT: {
+        title: 'Report bestätigen (Angenommen)',
+        desc: 'Der Report wird als bestätigt abgeschlossen. Das Discord-Embed wird grün aktualisiert und der meldende Spieler erhält ingame eine Rückmeldung.',
+        btnText: 'Report bestätigen',
+        btnClass: 'btn btn-success',
+        templates: [
+          ['PUNISHED', 'Regelverstoß bestätigt — Spieler wurde bestraft'],
+          ['ALREADY_PUNISHED', 'Regelverstoß bestätigt — Spieler wurde bereits bestraft'],
+          ['NONE', 'Eigene Notiz / Kein Standardtext']
+        ]
+      },
+      DENY: {
+        title: 'Report ablehnen (Kein Verstoß)',
+        desc: 'Der Report wird als abgelehnt geschlossen. Das Discord-Embed wird aktualisiert und der meldende Spieler erhält ingame eine Rückmeldung.',
+        btnText: 'Report ablehnen',
+        btnClass: 'btn btn-danger',
+        templates: [
+          ['NO_VIOLATION', 'Kein Regelverstoß festgestellt'],
+          ['INSUFFICIENT_PROOF', 'Nicht genügend Beweise'],
+          ['NONE', 'Eigene Notiz / Kein Standardtext']
+        ]
+      }
+    }[type];
+
+    $('reportDecisionModalTitle').textContent = config.title;
+    $('reportDecisionModalDesc').textContent = config.desc;
+    $('reportDecisionTemplateSelect').innerHTML = config.templates
+      .map(([val, label]) => `<option value="${escapeHtml(val)}">${escapeHtml(label)}</option>`)
+      .join('');
+    $('reportDecisionModalSubmit').textContent = config.btnText;
+    $('reportDecisionModalSubmit').className = config.btnClass;
+    $('reportDecisionModal').classList.remove('hidden');
   }
 
   async function loadAccounts() {
@@ -437,6 +692,7 @@
   });
 
   $('staffBackBtn').addEventListener('click', () => switchTab(state.tab));
+  $('staffReportBackBtn').addEventListener('click', () => switchTab(state.tab));
 
   $('staffReplyForm').addEventListener('submit', async e => {
     e.preventDefault();
@@ -452,6 +708,28 @@
       });
       input.value = '';
       await openAppeal(state.currentAppealId, true);
+    } catch (err) {
+      errEl.textContent = err.message;
+      errEl.classList.remove('hidden');
+    } finally {
+      btn.disabled = false;
+    }
+  });
+
+  $('staffReportNoteForm').addEventListener('submit', async e => {
+    e.preventDefault();
+    const errEl = $('staffReportNoteError');
+    errEl.classList.add('hidden');
+    const btn = $('staffReportNoteSubmitBtn');
+    const input = $('staffReportNoteInput');
+    btn.disabled = true;
+    try {
+      await api(`/ea/api/staff/reports/${state.currentReportId}/notes`, {
+        method: 'POST',
+        body: JSON.stringify({ content: input.value })
+      });
+      input.value = '';
+      await openReport(state.currentReportId, true);
     } catch (err) {
       errEl.textContent = err.message;
       errEl.classList.remove('hidden');
@@ -491,6 +769,36 @@
     }
   });
 
+  $('btnReportAccept').addEventListener('click', () => openReportDecisionModal('ACCEPT'));
+  $('btnReportDeny').addEventListener('click', () => openReportDecisionModal('DENY'));
+  $('reportDecisionModalCancel').addEventListener('click', () => $('reportDecisionModal').classList.add('hidden'));
+
+  $('reportDecisionModalForm').addEventListener('submit', async e => {
+    e.preventDefault();
+    const errEl = $('reportDecisionModalError');
+    errEl.classList.add('hidden');
+    const btn = $('reportDecisionModalSubmit');
+    btn.disabled = true;
+    try {
+      await api(`/ea/api/staff/reports/${state.currentReportId}/decision`, {
+        method: 'POST',
+        body: JSON.stringify({
+          decision: state.pendingReportDecision,
+          template: $('reportDecisionTemplateSelect').value,
+          note: $('reportDecisionNoteInput').value
+        })
+      });
+      $('reportDecisionModal').classList.add('hidden');
+      await refreshReports();
+      await openReport(state.currentReportId, true);
+    } catch (err) {
+      errEl.textContent = err.message;
+      errEl.classList.remove('hidden');
+    } finally {
+      btn.disabled = false;
+    }
+  });
+
   $('createAccountForm').addEventListener('submit', async e => {
     e.preventDefault();
     const msgEl = $('accountFormMsg');
@@ -521,7 +829,10 @@
 
   // Periodically refresh sidebar counts every 10s
   setInterval(() => {
-    if (state.staff) refreshAppeals().catch(() => {});
+    if (state.staff) {
+      refreshAppeals().catch(() => {});
+      refreshReports().catch(() => {});
+    }
   }, 10000);
 
   init().catch(console.error);

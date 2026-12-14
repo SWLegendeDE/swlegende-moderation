@@ -318,6 +318,42 @@ async function initDatabase() {
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
   `);
 
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS moderation_reports (
+      id BIGINT AUTO_INCREMENT PRIMARY KEY,
+      target_uuid VARCHAR(36) NOT NULL,
+      target_name VARCHAR(32) NOT NULL,
+      reporter_uuid VARCHAR(36) NOT NULL,
+      reporter_name VARCHAR(32) NOT NULL,
+      reason VARCHAR(128) NOT NULL,
+      server_name VARCHAR(64) NOT NULL,
+      status VARCHAR(24) NOT NULL DEFAULT 'OPEN',
+      claimed_by_id BIGINT NULL,
+      claimed_by_name VARCHAR(64) NULL,
+      decision_type VARCHAR(24) NULL,
+      decision_note VARCHAR(500) NULL,
+      discord_thread_id VARCHAR(32) NULL,
+      discord_message_id VARCHAR(32) NULL,
+      created_at BIGINT NOT NULL,
+      updated_at BIGINT NOT NULL,
+      INDEX idx_reports_status (status),
+      INDEX idx_reports_target (target_uuid, created_at)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
+  `);
+
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS moderation_report_notes (
+      id BIGINT AUTO_INCREMENT PRIMARY KEY,
+      report_id BIGINT NOT NULL,
+      sender_type VARCHAR(16) NOT NULL,
+      sender_name VARCHAR(64) NOT NULL,
+      content TEXT NOT NULL,
+      decision_type VARCHAR(24) NULL,
+      created_at BIGINT NOT NULL,
+      INDEX idx_report_notes_report (report_id)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
+  `);
+
   // Ensure initial admin account exists
   const [admins] = await pool.query("SELECT id FROM moderation_staff_users WHERE role = 'ADMIN' LIMIT 1");
   if (admins.length === 0 && INIT_ADMIN_PASS) {
@@ -1182,6 +1218,268 @@ app.post('/ea/api/staff/appeals/:id/decision', requireStaff, async (req, res, ne
       `INSERT INTO moderation_web_actions (action_type, punishment_id, actor_name, note, processed, created_at)
        VALUES ('APPEAL_STATUS', ?, ?, ?, 0, ?)`,
       [punishment.id, actor, `${appealId}|${newStatus}|${catLabel}`, now]
+    );
+
+    res.json({ ok: true, status: newStatus });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// ---------------------------------------------------------------------------
+// STAFF REPORTS API (/ea/api/staff/reports*)
+// ---------------------------------------------------------------------------
+
+app.get('/ea/api/staff/reports', requireStaff, async (req, res, next) => {
+  try {
+    const staffId = Number(req.staff.id);
+    const [rows] = await pool.query(`
+      SELECT r.*,
+             (SELECT COUNT(*) FROM moderation_report_notes n WHERE n.report_id = r.id) AS note_count
+      FROM moderation_reports r
+      ORDER BY r.updated_at DESC
+    `);
+
+    const mapRow = r => ({
+      id: Number(r.id),
+      targetUuid: r.target_uuid,
+      targetName: r.target_name,
+      targetAvatarUrl: `https://mc-heads.net/avatar/${String(r.target_uuid || '').replace(/-/g, '')}/48`,
+      reporterUuid: r.reporter_uuid,
+      reporterName: r.reporter_name,
+      reason: r.reason || '',
+      serverName: r.server_name || 'Netzwerk',
+      status: r.status || 'OPEN',
+      claimedById: r.claimed_by_id ? Number(r.claimed_by_id) : null,
+      claimedByName: r.claimed_by_name || null,
+      decisionType: r.decision_type || null,
+      decisionNote: r.decision_note || null,
+      noteCount: Number(r.note_count || 0),
+      createdAt: Number(r.created_at),
+      updatedAt: Number(r.updated_at)
+    });
+
+    const open = rows.filter(r => r.status === 'OPEN' && !r.claimed_by_id).map(mapRow);
+    const mine = rows.filter(r => r.status === 'IN_PROGRESS' && Number(r.claimed_by_id) === staffId).map(mapRow);
+    const closed = rows
+      .filter(r => ['ACCEPTED', 'DENIED'].includes(r.status) && (req.staff.role === 'ADMIN' || Number(r.claimed_by_id) === staffId))
+      .map(mapRow);
+
+    res.json({ open, mine, closed });
+  } catch (err) {
+    next(err);
+  }
+});
+
+app.post('/ea/api/staff/reports/:id/claim', requireStaff, async (req, res, next) => {
+  try {
+    const reportId = parseInt(req.params.id, 10);
+    const now = Date.now();
+    const [result] = await pool.query(
+      `UPDATE moderation_reports
+       SET status = 'IN_PROGRESS', claimed_by_id = ?, claimed_by_name = ?, updated_at = ?
+       WHERE id = ? AND status = 'OPEN' AND claimed_by_id IS NULL`,
+      [Number(req.staff.id), req.staff.mc_username, now, reportId]
+    );
+    if (result.affectedRows === 0) {
+      return res.status(409).json({ error: 'Dieser Report wurde bereits von einem anderen Teammitglied geclaimt.' });
+    }
+    await pool.query(
+      `INSERT INTO moderation_web_actions (action_type, punishment_id, actor_name, note, processed, created_at)
+       VALUES ('REPORT_STATUS', ?, ?, 'IN_PROGRESS', 0, ?)`,
+      [reportId, req.staff.mc_username, now]
+    );
+    res.json({ ok: true });
+  } catch (err) {
+    next(err);
+  }
+});
+
+app.post('/ea/api/staff/reports/:id/unclaim', requireStaff, async (req, res, next) => {
+  try {
+    const reportId = parseInt(req.params.id, 10);
+    const [rows] = await pool.query('SELECT * FROM moderation_reports WHERE id = ? LIMIT 1', [reportId]);
+    if (rows.length === 0) return res.status(404).json({ error: 'Report nicht gefunden.' });
+    const report = rows[0];
+    if (report.status !== 'IN_PROGRESS') {
+      return res.status(400).json({ error: 'Nur Reports in Bearbeitung können freigegeben werden.' });
+    }
+    if (Number(report.claimed_by_id) !== Number(req.staff.id) && req.staff.role !== 'ADMIN') {
+      return res.status(403).json({ error: 'Du kannst nur deine eigenen geclaimten Reports freigeben.' });
+    }
+    const now = Date.now();
+    await pool.query(
+      "UPDATE moderation_reports SET status = 'OPEN', claimed_by_id = NULL, claimed_by_name = NULL, updated_at = ? WHERE id = ?",
+      [now, reportId]
+    );
+    await pool.query(
+      `INSERT INTO moderation_web_actions (action_type, punishment_id, actor_name, note, processed, created_at)
+       VALUES ('REPORT_STATUS', ?, ?, 'OPEN', 0, ?)`,
+      [reportId, req.staff.mc_username, now]
+    );
+    res.json({ ok: true });
+  } catch (err) {
+    next(err);
+  }
+});
+
+app.get('/ea/api/staff/reports/:id', requireStaff, async (req, res, next) => {
+  try {
+    const reportId = parseInt(req.params.id, 10);
+    const [rows] = await pool.query('SELECT * FROM moderation_reports WHERE id = ? LIMIT 1', [reportId]);
+    if (rows.length === 0) return res.status(404).json({ error: 'Report nicht gefunden.' });
+    const report = rows[0];
+
+    if (report.status === 'IN_PROGRESS' && Number(report.claimed_by_id) !== Number(req.staff.id) && req.staff.role !== 'ADMIN') {
+      return res.status(403).json({ error: 'Dieser Report wird bereits von einem anderen Teammitglied bearbeitet.' });
+    }
+
+    const [notes] = await pool.query(
+      'SELECT id, sender_type, sender_name, content, decision_type, created_at FROM moderation_report_notes WHERE report_id = ? ORDER BY id ASC',
+      [reportId]
+    );
+
+    // 24h Chatlog des gemeldeten Spielers laden (besonders hilfreich bei CHAT-Reports)
+    let chatlog = [];
+    try {
+      const refTime = Number(report.created_at) + 5 * 60 * 1000;
+      const since = Number(report.created_at) - 24 * 60 * 60 * 1000;
+      const [msgRows] = await pool.query(
+        `SELECT server_name, message, created_at
+         FROM moderation_chat_messages
+         WHERE player_uuid = ? AND created_at >= ? AND created_at <= ?
+         ORDER BY created_at ASC
+         LIMIT 500`,
+        [report.target_uuid, since, refTime]
+      );
+      chatlog = msgRows.map(r => ({
+        server: String(r.server_name || 'Lobby'),
+        message: String(r.message || ''),
+        createdAt: Number(r.created_at)
+      }));
+    } catch (_) {
+      chatlog = [];
+    }
+
+    res.json({
+      report: {
+        id: Number(report.id),
+        targetUuid: report.target_uuid,
+        targetName: report.target_name,
+        targetAvatarUrl: `https://mc-heads.net/avatar/${String(report.target_uuid || '').replace(/-/g, '')}/64`,
+        reporterUuid: report.reporter_uuid,
+        reporterName: report.reporter_name,
+        reason: report.reason || '',
+        serverName: report.server_name || 'Netzwerk',
+        status: report.status || 'OPEN',
+        claimedById: report.claimed_by_id ? Number(report.claimed_by_id) : null,
+        claimedByName: report.claimed_by_name || null,
+        isClaimedByMe: Number(report.claimed_by_id) === Number(req.staff.id),
+        decisionType: report.decision_type || null,
+        decisionNote: report.decision_note || null,
+        createdAt: Number(report.created_at),
+        updatedAt: Number(report.updated_at)
+      },
+      chatlog,
+      notes: notes.map(n => ({
+        id: Number(n.id),
+        senderType: n.sender_type,
+        senderLabel: n.sender_name,
+        content: n.content,
+        decisionType: n.decision_type || null,
+        createdAt: Number(n.created_at)
+      }))
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+app.post('/ea/api/staff/reports/:id/notes', requireStaff, async (req, res, next) => {
+  try {
+    const reportId = parseInt(req.params.id, 10);
+    const content = String(req.body?.content || '').trim();
+    if (!content) return res.status(400).json({ error: 'Notiz darf nicht leer sein.' });
+    if (content.length > 4000) return res.status(400).json({ error: 'Notiz ist zu lang (max. 4000 Zeichen).' });
+
+    const [rows] = await pool.query('SELECT * FROM moderation_reports WHERE id = ? LIMIT 1', [reportId]);
+    if (rows.length === 0) return res.status(404).json({ error: 'Report nicht gefunden.' });
+    const report = rows[0];
+
+    if (report.status !== 'IN_PROGRESS') {
+      return res.status(400).json({ error: 'Bitte claime den Report zuerst, bevor du eine Notiz hinzufügst.' });
+    }
+    if (Number(report.claimed_by_id) !== Number(req.staff.id) && req.staff.role !== 'ADMIN') {
+      return res.status(403).json({ error: 'Dieser Report wird von einem anderen Teammitglied bearbeitet.' });
+    }
+
+    const now = Date.now();
+    await pool.query(
+      `INSERT INTO moderation_report_notes (report_id, sender_type, sender_name, content, created_at)
+       VALUES (?, 'STAFF', ?, ?, ?)`,
+      [reportId, req.staff.mc_username, content, now]
+    );
+    await pool.query('UPDATE moderation_reports SET updated_at = ? WHERE id = ?', [now, reportId]);
+    res.status(201).json({ ok: true });
+  } catch (err) {
+    next(err);
+  }
+});
+
+app.post('/ea/api/staff/reports/:id/decision', requireStaff, async (req, res, next) => {
+  try {
+    const reportId = parseInt(req.params.id, 10);
+    const decision = String(req.body?.decision || '').toUpperCase();
+    const note = String(req.body?.note || '').trim();
+    const templateKey = String(req.body?.template || '').trim().toUpperCase();
+
+    if (!['ACCEPT', 'DENY'].includes(decision)) {
+      return res.status(400).json({ error: 'Ungültige Entscheidung.' });
+    }
+
+    const [rows] = await pool.query('SELECT * FROM moderation_reports WHERE id = ? LIMIT 1', [reportId]);
+    if (rows.length === 0) return res.status(404).json({ error: 'Report nicht gefunden.' });
+    const report = rows[0];
+
+    if (report.status !== 'IN_PROGRESS') {
+      return res.status(400).json({ error: 'Bitte claime den Report zuerst, bevor du eine Entscheidung triffst.' });
+    }
+    if (Number(report.claimed_by_id) !== Number(req.staff.id) && req.staff.role !== 'ADMIN') {
+      return res.status(403).json({ error: 'Nur das bearbeitende Teammitglied darf entscheiden.' });
+    }
+
+    const now = Date.now();
+    const actor = req.staff.mc_username;
+    const newStatus = decision === 'ACCEPT' ? 'ACCEPTED' : 'DENIED';
+
+    const presetLabels = {
+      PUNISHED: 'Regelverstoß bestätigt — Spieler wurde entsprechend bestraft.',
+      ALREADY_PUNISHED: 'Regelverstoß bestätigt — Spieler wurde bereits bestraft.',
+      NO_VIOLATION: 'Nach Prüfung konnte kein Regelverstoß festgestellt werden.',
+      INSUFFICIENT_PROOF: 'Es lagen nicht genügend Beweise für eine Strafe vor.'
+    };
+    const resolvedNote = note || presetLabels[templateKey] || null;
+    const bannerBody = decision === 'ACCEPT'
+      ? (resolvedNote || 'Der Report wurde bestätigt und abgeschlossen.')
+      : (resolvedNote || 'Der Report wurde abgelehnt und geschlossen.');
+
+    await pool.query(
+      `UPDATE moderation_reports
+       SET status = ?, decision_type = ?, decision_note = ?, updated_at = ?
+       WHERE id = ?`,
+      [newStatus, decision, resolvedNote, now, reportId]
+    );
+
+    await pool.query(
+      `INSERT INTO moderation_report_notes (report_id, sender_type, sender_name, content, decision_type, created_at)
+       VALUES (?, 'DECISION', ?, ?, ?, ?)`,
+      [reportId, actor, bannerBody, decision, now]
+    );
+
+    await pool.query(
+      `INSERT INTO moderation_web_actions (action_type, punishment_id, actor_name, note, processed, created_at)
+       VALUES ('REPORT_STATUS', ?, ?, ?, 0, ?)`,
+      [reportId, actor, newStatus, now]
     );
 
     res.json({ ok: true, status: newStatus });

@@ -88,6 +88,27 @@ class DatabaseRepositoryTest {
             assertEquals(Optional.of(false), repo.getNotifySetting(staffUuid));
             repo.setNotifySetting(staffUuid, true);
             assertEquals(Optional.of(true), repo.getNotifySetting(staffUuid));
+
+            // 9. Report lifecycle
+            UUID reporterUuid = UUID.randomUUID();
+            assertFalse(repo.hasOpenReport(reporterUuid, targetUuid));
+            var savedReport = repo.insertReport(targetUuid, "El1xs_Crystxl", reporterUuid, "rllytim", "CLIENT-MODS", "KitFFA-1", now);
+            assertTrue(savedReport.id() > 0);
+            assertTrue(savedReport.isOpen());
+            assertTrue(repo.hasOpenReport(reporterUuid, targetUuid));
+            assertEquals(1, repo.findOpenReports(10).size());
+
+            repo.updateReportDiscordInfo(savedReport.id(), "998877665544332211", "112233445566778899");
+            var reloadedReport = repo.findReportById(savedReport.id()).orElseThrow();
+            assertEquals("998877665544332211", reloadedReport.discordThreadId());
+            assertEquals("112233445566778899", reloadedReport.discordMessageId());
+
+            assertTrue(repo.updateReportStatusIngame(savedReport.id(), "ACCEPTED", "SWLegende", "ACCEPT", "Gebannt", now + 5000L));
+            assertFalse(repo.hasOpenReport(reporterUuid, targetUuid));
+            assertEquals(0, repo.findOpenReports(10).size());
+            var closedReport = repo.findReportById(savedReport.id()).orElseThrow();
+            assertTrue(closedReport.isClosed());
+            assertEquals("ACCEPTED", closedReport.status());
         } finally {
             db.close();
         }

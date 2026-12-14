@@ -711,6 +711,21 @@ textarea {
   font-weight: 500;
 }
 
+.sidebar-divider {
+  border: none;
+  border-top: 1px solid var(--border);
+  margin: 10px 6px;
+}
+
+.sidebar-section-label {
+  font-size: 0.72rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--text-muted);
+  padding: 2px 12px 4px;
+}
+
 .nav-btn {
   width: 100%;
   background: transparent;

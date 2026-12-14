@@ -6,7 +6,7 @@
   <title>SWLegende.de — Team-Moderation Dashboard</title>
   <meta name="description" content="SWLegende.de Moderations-Dashboard für Entbannungsanträge und Team-Verwaltung." />
   <link rel="icon" type="image/png" href="/ea/assets/SWLegendeDE.png" />
-  <link rel="stylesheet" href="/ea/styles.css?v=5" />
+  <link rel="stylesheet" href="/ea/styles.css?v=6" />
 </head>
 <body>
   <!-- Staff Login View -->
@@ -15,7 +15,7 @@
       <div class="brand-hero" style="margin:0 0 22px;">
         <img src="/ea/assets/SWLegendeDE.png" alt="SWLegende.de Logo" style="width:74px;height:74px;" />
         <h1 class="brand-title" style="font-size:1.35rem;">SWLegende Team-Panel</h1>
-        <p class="brand-sub">Moderation &amp; Entbannungsanträge</p>
+        <p class="brand-sub">Moderation, Entbannungsanträge &amp; Reports</p>
       </div>
       <div id="staffLoginError" class="alert error hidden"></div>
       <form id="staffLoginForm">
@@ -46,6 +46,7 @@
         </div>
       </div>
 
+      <div class="sidebar-section-label">Entbannungsanträge</div>
       <button type="button" class="nav-btn active" data-tab="open">
         <span>Offene Entbannungsanträge</span>
         <span id="countOpen" class="nav-count">0</span>
@@ -58,7 +59,24 @@
         <span>Abgeschlossene Anträge</span>
         <span id="countClosed" class="nav-count">0</span>
       </button>
-      <button type="button" id="navAccountsBtn" class="nav-btn hidden" data-tab="accounts" style="margin-top:10px;">
+
+      <hr class="sidebar-divider" />
+      <div class="sidebar-section-label">Reports</div>
+      <button type="button" class="nav-btn" data-tab="reports_open">
+        <span>Offene Reports</span>
+        <span id="countReportsOpen" class="nav-count">0</span>
+      </button>
+      <button type="button" class="nav-btn" data-tab="reports_mine">
+        <span>Deine Reports</span>
+        <span id="countReportsMine" class="nav-count">0</span>
+      </button>
+      <button type="button" class="nav-btn" data-tab="reports_closed">
+        <span>Abgeschlossene Reports</span>
+        <span id="countReportsClosed" class="nav-count">0</span>
+      </button>
+
+      <hr id="navAccountsDivider" class="sidebar-divider hidden" />
+      <button type="button" id="navAccountsBtn" class="nav-btn hidden" data-tab="accounts">
         <span>Team-Konten verwalten</span>
       </button>
     </aside>
@@ -77,7 +95,7 @@
       </header>
 
       <main class="staff-content">
-        <!-- List View -->
+        <!-- List View (Appeals & Reports) -->
         <section id="staffListSection">
           <div id="staffAppealsContainer" class="appeal-table-list"></div>
         </section>
@@ -146,6 +164,69 @@
           </div>
         </section>
 
+        <!-- Report Detail & Notes View -->
+        <section id="staffReportDetailSection" class="hidden">
+          <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px;margin-bottom:16px;">
+            <button type="button" id="staffReportBackBtn" class="back-bar" style="margin:0;">‹ Zurück zur Report-Liste</button>
+            <div id="staffReportClaimActions" style="display:flex;gap:8px;"></div>
+          </div>
+
+          <div id="staffReportDetailGrid" class="appeal-detail-grid has-chatlog">
+            <div class="appeal-detail-main">
+              <div class="card">
+                <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:14px;">
+                  <div class="staff-appeal-player">
+                    <img id="reportDetailPlayerAvatar" src="" alt="Spieler Kopf" />
+                    <div>
+                      <div id="reportDetailPlayerName" style="font-size:1.1rem;font-weight:700;"></div>
+                      <div id="reportDetailSubtitle" style="font-size:0.85rem;color:var(--text-muted);"></div>
+                    </div>
+                  </div>
+                  <div id="reportDetailStatusBadge"></div>
+                </div>
+                <div id="staffReportInfoGrid" class="detail-grid" style="margin-top:12px;border-top:1px solid var(--border);"></div>
+
+                <!-- Report Decision Buttons (Visible when claimed by me) -->
+                <div id="staffReportDecisionPanel" class="hidden" style="margin-top:16px;padding-top:16px;border-top:1px solid var(--border);">
+                  <div style="font-size:0.86rem;font-weight:700;color:var(--text-muted);">Report abschließen (aktualisiert Discord &amp; benachrichtigt den Ersteller ingame):</div>
+                  <div class="decision-bar">
+                    <button type="button" id="btnReportAccept" class="btn btn-success">✓ Bestätigen (Angenommen)</button>
+                    <button type="button" id="btnReportDeny" class="btn btn-danger">✕ Ablehnen (Kein Verstoß)</button>
+                  </div>
+                </div>
+              </div>
+
+              <div class="card">
+                <h2 class="card-title">Team-Notizen &amp; Verlauf</h2>
+                <div id="staffReportNotesFeed" class="chat-feed"></div>
+
+                <div id="staffReportNoteBox" class="hidden" style="margin-top:20px;padding-top:16px;border-top:1px solid var(--border);">
+                  <div id="staffReportNoteError" class="alert error hidden"></div>
+                  <form id="staffReportNoteForm">
+                    <div class="field">
+                      <label for="staffReportNoteInput">Interne Team-Notiz / Beweis-Link hinzufügen</label>
+                      <textarea id="staffReportNoteInput" placeholder="z.B. Replay-ID, Video-Link oder Beobachtung..." maxlength="4000" required></textarea>
+                    </div>
+                    <button type="submit" id="staffReportNoteSubmitBtn" class="btn btn-primary">Notiz speichern</button>
+                  </form>
+                </div>
+              </div>
+            </div>
+
+            <!-- 24h Chatlog Panel für den gemeldeten Spieler -->
+            <aside id="staffReportChatlogPanel" class="card chatlog-panel">
+              <div class="chatlog-header">
+                <div>
+                  <h2 class="card-title" style="margin:0;">Chatlog (24h)</h2>
+                  <div id="staffReportChatlogSubtitle" style="font-size:0.8rem;color:var(--text-muted);margin-top:2px;">Nachrichten des gemeldeten Spielers (letzte 24h)</div>
+                </div>
+                <span id="staffReportChatlogCount" class="badge open">0</span>
+              </div>
+              <div id="staffReportChatlogList" class="chatlog-list"></div>
+            </aside>
+          </div>
+        </section>
+
         <!-- Admin Accounts Management View -->
         <section id="staffAccountsSection" class="hidden">
           <div class="accounts-grid">
@@ -186,7 +267,7 @@
     </div>
   </div>
 
-  <!-- Decision Modal -->
+  <!-- Appeal Decision Modal -->
   <div id="decisionModal" class="modal-backdrop hidden">
     <div class="modal-card">
       <h2 id="decisionModalTitle" class="card-title">Entscheidung bestätigen</h2>
@@ -209,6 +290,29 @@
     </div>
   </div>
 
-  <script src="/ea/staff.js?v=5"></script>
+  <!-- Report Decision Modal -->
+  <div id="reportDecisionModal" class="modal-backdrop hidden">
+    <div class="modal-card">
+      <h2 id="reportDecisionModalTitle" class="card-title">Report abschließen</h2>
+      <p id="reportDecisionModalDesc" class="card-desc"></p>
+      <div id="reportDecisionModalError" class="alert error hidden"></div>
+      <form id="reportDecisionModalForm">
+        <div class="field">
+          <label for="reportDecisionTemplateSelect">Abschluss-Vorlage</label>
+          <select id="reportDecisionTemplateSelect"></select>
+        </div>
+        <div class="field">
+          <label for="reportDecisionNoteInput">Optionale eigene Notiz</label>
+          <input id="reportDecisionNoteInput" type="text" placeholder="z.B. Gebannt mit /ban <Spieler> 1" maxlength="500" />
+        </div>
+        <div style="display:flex;gap:10px;justify-content:flex-end;">
+          <button type="button" id="reportDecisionModalCancel" class="btn btn-secondary">Abbrechen</button>
+          <button type="submit" id="reportDecisionModalSubmit" class="btn btn-primary">Bestätigen</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <script src="/ea/staff.js?v=6"></script>
 </body>
 </html>

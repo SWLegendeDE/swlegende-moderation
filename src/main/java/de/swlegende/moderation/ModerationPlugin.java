@@ -24,6 +24,7 @@ import de.swlegende.moderation.service.NotifyService;
 import de.swlegende.moderation.service.PermissionsExportService;
 import de.swlegende.moderation.service.PlayerResolver;
 import de.swlegende.moderation.service.PlayerStatsService;
+import de.swlegende.moderation.service.ReportService;
 import de.swlegende.moderation.service.WebActionPoller;
 import org.slf4j.Logger;
 
@@ -61,6 +62,7 @@ public class ModerationPlugin {
     private ModerationService moderationService;
     private PlayerStatsService playerStatsService;
     private NickService nickService;
+    private ReportService reportService;
     private PermissionsExportService permissionsExportService;
     private LuckPermsRankLogListener rankLogListener;
     private WebActionPoller webActionPoller;
@@ -101,6 +103,9 @@ public class ModerationPlugin {
                     server, repository, playerResolver, messageService, executor, logger
             );
             this.nickService = new NickService(server, configManager, messageService, executor, logger);
+            this.reportService = new ReportService(
+                    server, configManager, repository, playerResolver, messageService, notifyService, discordBotService, executor, logger
+            );
             this.permissionsExportService = new PermissionsExportService(server, dataDirectory, logger);
 
             // Plugin-Messaging-Channel für Backend-Mute-Sync registrieren (MC 1.19.1+ Signed Chat)
@@ -108,7 +113,7 @@ public class ModerationPlugin {
 
             // Event-Listener registrieren
             server.getEventManager().register(this, new ModerationListener(
-                    server, configManager, repository, moderationService, messageService, notifyService, playerStatsService, nickService, executor, logger
+                    server, configManager, repository, moderationService, messageService, notifyService, playerStatsService, nickService, reportService, executor, logger
             ));
 
             // LuckPerms Rang-Log-Listener registrieren
@@ -117,7 +122,7 @@ public class ModerationPlugin {
 
             // Web-Dashboard Aktions-Sync starten
             this.webActionPoller = new WebActionPoller(
-                    server, repository, moderationService, messageService, notifyService, discordBotService, logger
+                    server, repository, moderationService, messageService, notifyService, reportService, discordBotService, logger
             );
             this.webActionPoller.start();
 
@@ -226,6 +231,14 @@ public class ModerationPlugin {
                 new CheckCommand(server, configManager, repository, playerResolver, messageService, executor, logger)
         );
         cm.register(
+                cm.metaBuilder("report").plugin(this).build(),
+                new ReportCommand(server, configManager, reportService)
+        );
+        cm.register(
+                cm.metaBuilder("reports").aliases("reportlist").plugin(this).build(),
+                new ReportsCommand(reportService, messageService)
+        );
+        cm.register(
                 cm.metaBuilder("moderation").aliases("swmod").plugin(this).build(),
                 new ModerationAdminCommand(this, configManager, databaseManager, discordBotService, messageService)
         );
@@ -256,6 +269,9 @@ public class ModerationPlugin {
     @Subscribe
     public void onProxyShutdown(ProxyShutdownEvent event) {
         logger.info("Fahre SWLegende Moderation Plugin herunter...");
+        if (reportService != null) {
+            reportService.stop();
+        }
         if (playerStatsService != null) {
             playerStatsService.stop();
         }
