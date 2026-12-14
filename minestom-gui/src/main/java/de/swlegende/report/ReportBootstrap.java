@@ -50,6 +50,13 @@ public final class ReportBootstrap {
         if (REGISTERED.compareAndSet(false, true)) {
             ReportGuiManager.register();
             NickTablistFix.register();
+            try {
+                Class<?> friendGui = Class.forName("de.swlegende.friends.FriendGuiManager");
+                friendGui.getMethod("register").invoke(null);
+            } catch (ClassNotFoundException ignored) {
+            } catch (Throwable ex) {
+                System.err.println("[SWLegende FriendsGUI] Fehler beim Starten: " + ex.getMessage());
+            }
         }
     }
 }
