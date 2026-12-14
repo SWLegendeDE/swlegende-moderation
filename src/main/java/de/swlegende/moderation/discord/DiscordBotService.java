@@ -584,10 +584,8 @@ public class DiscordBotService {
             return;
         }
 
-        String threadName = "Report-" + report.targetName() + "-" + report.id();
-        if (threadName.length() > 100) {
-            threadName = threadName.substring(0, 100);
-        }
+        String rawThreadName = "Report-" + report.targetName() + "-" + report.id();
+        final String threadName = rawThreadName.length() > 100 ? rawThreadName.substring(0, 100) : rawThreadName;
 
         MessageEmbed embed = buildReportEmbed(report, null);
         String pingContent = buildRolePingLine(config.getDiscordReportPingRoleIds());
