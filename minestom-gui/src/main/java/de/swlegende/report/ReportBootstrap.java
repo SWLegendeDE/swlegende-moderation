@@ -49,6 +49,7 @@ public final class ReportBootstrap {
     private static void registerOnce() {
         if (REGISTERED.compareAndSet(false, true)) {
             ReportGuiManager.register();
+            NickTablistFix.register();
         }
     }
 }
