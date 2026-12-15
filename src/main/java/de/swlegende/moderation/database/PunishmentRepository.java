@@ -645,6 +645,18 @@ public class PunishmentRepository {
             String reporterName,
             String reason,
             String serverName,
+            long now
+    ) throws SQLException {
+        return insertReport(targetUuid, targetName, reporterUuid, reporterName, reason, serverName, now, targetName, null, null, null);
+    }
+
+    public PlayerReport insertReport(
+            UUID targetUuid,
+            String targetName,
+            UUID reporterUuid,
+            String reporterName,
+            String reason,
+            String serverName,
             long now,
             String evidenceName,
             String evidenceSkinUrl,
