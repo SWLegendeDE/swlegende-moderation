@@ -439,6 +439,8 @@
       ` : ''}
     `;
 
+    renderReportEvidence(report);
+
     const claimArea = $('staffReportClaimActions');
     claimArea.innerHTML = '';
     if (report.status === 'OPEN') {
@@ -834,6 +836,78 @@
       refreshReports().catch(() => {});
     }
   }, 10000);
+
+  function renderReportEvidence(report) {
+    const box = $('staffReportEvidenceBox');
+    if (!box) return;
+    if (state.skinViewer) {
+      try { state.skinViewer.dispose(); } catch (_) {}
+      state.skinViewer = null;
+    }
+
+    const reasonLower = String(report.reason || '').toLowerCase();
+    const isSkin = reasonLower.includes('skin');
+    const isName = reasonLower.includes('name');
+
+    if (isSkin) {
+      const skinSrc = `/ea/api/staff/reports/${report.id}/skin.png?t=${report.createdAt || Date.now()}`;
+      box.classList.remove('hidden');
+      box.innerHTML = `
+        <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;margin-bottom:10px;">
+          <div style="font-size:0.9rem;font-weight:700;color:var(--accent-2, #38bdf8);">🎨 Gespeicherter Skin (3D-Modell zum Zeitpunkt des Reports)</div>
+          <a href="${skinSrc}" download="report-${report.id}-skin.png" class="btn btn-secondary" style="padding:4px 10px;font-size:0.78rem;">Skin-PNG herunterladen</a>
+        </div>
+        <div style="display:flex;flex-wrap:wrap;gap:18px;align-items:center;">
+          <div style="background:rgba(15,23,42,0.7);border:1px solid var(--border);border-radius:12px;padding:8px;display:inline-flex;flex-direction:column;align-items:center;">
+            <canvas id="reportSkin3dCanvas" width="220" height="300" style="cursor:grab;border-radius:8px;"></canvas>
+            <span style="font-size:0.74rem;color:var(--text-muted);margin-top:4px;">Mit der Maus drehen &amp; zoomen</span>
+          </div>
+          <div style="font-size:0.84rem;color:var(--text-muted);max-width:340px;line-height:1.5;">
+            <div><strong style="color:var(--text);">Status:</strong> ${report.hasSavedSkin ? 'Original-Skin beim Report gespeichert ✓' : 'Live-Fallback (kein Snapshot)'}</div>
+            <div><strong style="color:var(--text);">Modell:</strong> ${escapeHtml(report.evidenceSkinModel || 'classic')}</div>
+            <div style="margin-top:6px;">Auch wenn der Spieler seinen Skin später ändert, bleibt dieser gespeicherte Skin im Report erhalten.</div>
+          </div>
+        </div>
+      `;
+
+      const canvas = $('reportSkin3dCanvas');
+      if (canvas && window.skinview3d) {
+        try {
+          const viewer = new window.skinview3d.SkinViewer({
+            canvas,
+            width: 220,
+            height: 300,
+            skin: skinSrc,
+            model: report.evidenceSkinModel === 'slim' ? 'slim' : 'default'
+          });
+          viewer.autoRotate = true;
+          viewer.autoRotateSpeed = 0.6;
+          viewer.animation = new window.skinview3d.WalkingAnimation();
+          viewer.animation.speed = 0.5;
+          state.skinViewer = viewer;
+        } catch (err) {
+          console.error('SkinViewer error:', err);
+        }
+      }
+      return;
+    }
+
+    if (isName) {
+      const savedName = report.evidenceName || report.targetName || '';
+      box.classList.remove('hidden');
+      box.innerHTML = `
+        <div style="font-size:0.9rem;font-weight:700;color:#fbbf24;margin-bottom:8px;">🏷️ Gemeldeter Name (zum Zeitpunkt des Reports gespeichert)</div>
+        <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;background:rgba(15,23,42,0.7);border:1px solid var(--border);border-radius:10px;padding:12px 14px;">
+          <code style="font-size:1.15rem;font-weight:700;color:#f87171;letter-spacing:0.3px;">${escapeHtml(savedName)}</code>
+          <span style="font-size:0.8rem;color:var(--text-muted);">Gespeichert am ${formatDateTime(report.createdAt)}</span>
+        </div>
+      `;
+      return;
+    }
+
+    box.classList.add('hidden');
+    box.innerHTML = '';
+  }
 
   init().catch(console.error);
 })();

@@ -687,8 +687,31 @@ public class DiscordBotService {
                 .addField("Grund", report.reason(), true)
                 .addField("Servername", report.serverName(), true)
                 .addField("Report-ID", "#" + report.id(), true)
-                .addField("Status", statusText, true)
-                .addField("Team-Dashboard", "[Report im Panel öffnen](https://swlegende.de/ea/staff)", false)
+                .addField("Status", statusText, true);
+
+        if (report.isNameReport()) {
+            String savedName = (report.evidenceName() != null && !report.evidenceName().isBlank())
+                    ? report.evidenceName()
+                    : report.targetName();
+            eb.addField("\uD83C\uDFF7\uFE0F Gemeldeter Name (Zeitpunkt des Reports)", "`" + savedName + "`", false);
+        }
+
+        if (report.isSkinReport()) {
+            String skinHash = report.skinTextureHash();
+            String uuidNoDash = report.targetUuid() != null ? report.targetUuid().toString().replace("-", "") : "";
+            String render3dUrl = (skinHash != null && !skinHash.isBlank())
+                    ? "https://vzge.me/full/384/" + skinHash + ".png"
+                    : (!uuidNoDash.isEmpty() ? "https://vzge.me/full/384/" + uuidNoDash + ".png" : null);
+            String skinInfo = (report.evidenceSkinUrl() != null && !report.evidenceSkinUrl().isBlank())
+                    ? "Aktueller Skin wurde gespeichert ([Skin-Textur](" + report.evidenceSkinUrl() + ")) — interaktives 3D-Modell im Team-Panel."
+                    : "3D-Ansicht des gemeldeten Skins.";
+            eb.addField("\uD83C\uDFA8 Gespeicherter Skin (3D-Ansicht)", skinInfo, false);
+            if (render3dUrl != null) {
+                eb.setImage(render3dUrl);
+            }
+        }
+
+        eb.addField("Team-Dashboard", "[Report im Panel öffnen](https://swlegende.de/ea/staff)", false)
                 .setFooter(footerText, iconUrl)
                 .setTimestamp(Instant.ofEpochMilli(report.createdAt()));
 

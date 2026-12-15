@@ -331,6 +331,11 @@ public class DatabaseManager {
                         """);
             }
 
+            addColumnSafely(stmt, "moderation_reports", "evidence_name", "VARCHAR(32)");
+            addColumnSafely(stmt, "moderation_reports", "evidence_skin_url", "VARCHAR(512)");
+            addColumnSafely(stmt, "moderation_reports", "evidence_skin_model", "VARCHAR(16)");
+            addColumnSafely(stmt, "moderation_reports", "evidence_skin_png", sqlite ? "TEXT" : "LONGTEXT");
+
             createIndexSafely(stmt, "idx_players_username", "moderation_players (username)");
             createIndexSafely(stmt, "idx_punishments_lookup", "moderation_punishments (target_uuid, type, active)");
             createIndexSafely(stmt, "idx_punishments_active_type", "moderation_punishments (type, active)");
@@ -339,6 +344,14 @@ public class DatabaseManager {
             createIndexSafely(stmt, "idx_reports_status", "moderation_reports (status)");
             createIndexSafely(stmt, "idx_reports_target", "moderation_reports (target_uuid, created_at)");
             createIndexSafely(stmt, "idx_report_notes_report", "moderation_report_notes (report_id)");
+        }
+    }
+
+    private void addColumnSafely(Statement stmt, String table, String column, String definition) {
+        try {
+            stmt.executeUpdate("ALTER TABLE " + table + " ADD COLUMN " + column + " " + definition);
+        } catch (SQLException ignored) {
+            // Spalte existiert bereits
         }
     }
 

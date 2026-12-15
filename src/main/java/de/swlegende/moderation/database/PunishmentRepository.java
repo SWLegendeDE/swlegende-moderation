@@ -645,13 +645,18 @@ public class PunishmentRepository {
             String reporterName,
             String reason,
             String serverName,
-            long now
+            long now,
+            String evidenceName,
+            String evidenceSkinUrl,
+            String evidenceSkinModel,
+            String evidenceSkinPng
     ) throws SQLException {
         String sql = """
                 INSERT INTO moderation_reports (
                     target_uuid, target_name, reporter_uuid, reporter_name,
-                    reason, server_name, status, created_at, updated_at
-                ) VALUES (?, ?, ?, ?, ?, ?, 'OPEN', ?, ?)
+                    reason, server_name, status, created_at, updated_at,
+                    evidence_name, evidence_skin_url, evidence_skin_model, evidence_skin_png
+                ) VALUES (?, ?, ?, ?, ?, ?, 'OPEN', ?, ?, ?, ?, ?, ?)
                 """;
         try (Connection conn = db.getConnection();
              PreparedStatement ps = conn.prepareStatement(sql, Statement.RETURN_GENERATED_KEYS)) {
@@ -663,6 +668,10 @@ public class PunishmentRepository {
             ps.setString(6, serverName);
             ps.setLong(7, now);
             ps.setLong(8, now);
+            ps.setString(9, evidenceName);
+            ps.setString(10, evidenceSkinUrl);
+            ps.setString(11, evidenceSkinModel);
+            ps.setString(12, evidenceSkinPng);
             ps.executeUpdate();
             long id = 0L;
             try (ResultSet keys = ps.getGeneratedKeys()) {
@@ -673,7 +682,8 @@ public class PunishmentRepository {
             return new PlayerReport(
                     id, targetUuid, targetName, reporterUuid, reporterName,
                     reason, serverName, "OPEN", null, null, null, null,
-                    null, null, now, now
+                    null, null, now, now,
+                    evidenceName, evidenceSkinUrl, evidenceSkinModel, evidenceSkinPng
             );
         }
     }
@@ -778,7 +788,11 @@ public class PunishmentRepository {
                 rs.getString("discord_thread_id"),
                 rs.getString("discord_message_id"),
                 rs.getLong("created_at"),
-                rs.getLong("updated_at")
+                rs.getLong("updated_at"),
+                rs.getString("evidence_name"),
+                rs.getString("evidence_skin_url"),
+                rs.getString("evidence_skin_model"),
+                rs.getString("evidence_skin_png")
         );
     }
 

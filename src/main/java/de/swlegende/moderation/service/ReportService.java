@@ -14,12 +14,20 @@ import de.swlegende.moderation.util.Permissions;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.event.ClickEvent;
 import net.kyori.adventure.text.event.HoverEvent;
+import com.velocitypowered.api.util.GameProfile;
 import org.slf4j.Logger;
 
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.sql.SQLException;
+import java.time.Duration;
 import java.util.*;
 import java.util.concurrent.*;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * Verwaltet das gesamte Report-System:
@@ -187,6 +195,19 @@ public class ReportService {
             String serverName = resolveServerName(target.uuid(), reporter);
             long now = System.currentTimeMillis();
 
+            String evidenceName = target.username();
+            String evidenceSkinUrl = null;
+            String evidenceSkinModel = null;
+            String evidenceSkinPng = null;
+            if (isSkinReason(reasonTemplate)) {
+                SkinSnapshot snap = captureSkinSnapshot(target.uuid());
+                if (snap != null) {
+                    evidenceSkinUrl = snap.url();
+                    evidenceSkinModel = snap.model();
+                    evidenceSkinPng = snap.pngBase64();
+                }
+            }
+
             try {
                 PlayerReport saved = repository.insertReport(
                         target.uuid(),
@@ -195,7 +216,11 @@ public class ReportService {
                         reporter.getUsername(),
                         reasonTemplate.key(),
                         serverName,
-                        now
+                        now,
+                        evidenceName,
+                        evidenceSkinUrl,
+                        evidenceSkinModel,
+                        evidenceSkinPng
                 );
 
                 if (!Permissions.hasReportCooldownBypass(reporter)) {
@@ -307,7 +332,9 @@ public class ReportService {
                         report.reason(), report.serverName(), newStatus,
                         report.claimedById(), actorName, decisionType, note,
                         report.discordThreadId(), report.discordMessageId(),
-                        report.createdAt(), now
+                        report.createdAt(), now,
+                        report.evidenceName(), report.evidenceSkinUrl(),
+                        report.evidenceSkinModel(), report.evidenceSkinPng()
                 );
 
                 staff.sendMessage(reportPrefixed(
@@ -543,5 +570,89 @@ public class ReportService {
             return "#FF5555";
         }
         return trimmed;
+    }
+
+    private record SkinSnapshot(String url, String model, String pngBase64) {
+    }
+
+    private static final HttpClient SKIN_HTTP = HttpClient.newBuilder()
+            .connectTimeout(Duration.ofSeconds(5))
+            .followRedirects(HttpClient.Redirect.NORMAL)
+            .build();
+    private static final Pattern TEXTURES_VALUE_PATTERN = Pattern.compile("\"value\"\\s*:\\s*\"([^\"]+)\"");
+    private static final Pattern SKIN_URL_PATTERN = Pattern.compile("\"SKIN\"\\s*:\\s*\\{[^}]*\"url\"\\s*:\\s*\"(https?://[^\"]+)\"");
+    private static final Pattern SLIM_MODEL_PATTERN = Pattern.compile("\"model\"\\s*:\\s*\"slim\"");
+
+    private static boolean isSkinReason(ReportReasonTemplate template) {
+        if (template == null) {
+            return false;
+        }
+        String key = template.key() != null ? template.key().toLowerCase(Locale.ROOT) : "";
+        String name = template.displayName() != null ? template.displayName().toLowerCase(Locale.ROOT) : "";
+        return key.contains("skin") || name.contains("skin");
+    }
+
+    /**
+     * Lädt den aktuellen Minecraft-Skin des gemeldeten Spielers (zuerst aus dem Online-GameProfile,
+     * sonst über die Mojang Session-API) und speichert die heruntergeladene PNG-Datei als Base64.
+     */
+    private SkinSnapshot captureSkinSnapshot(UUID targetUuid) {
+        try {
+            String texturesBase64 = null;
+            Optional<Player> onlineTarget = server.getPlayer(targetUuid);
+            if (onlineTarget.isPresent()) {
+                for (GameProfile.Property prop : onlineTarget.get().getGameProfileProperties()) {
+                    if ("textures".equals(prop.getName()) && prop.getValue() != null && !prop.getValue().isBlank()) {
+                        texturesBase64 = prop.getValue();
+                        break;
+                    }
+                }
+            }
+
+            if (texturesBase64 == null) {
+                String uuidNoDash = targetUuid.toString().replace("-", "");
+                HttpRequest profileReq = HttpRequest.newBuilder(
+                                URI.create("https://sessionserver.mojang.com/session/minecraft/profile/" + uuidNoDash))
+                        .timeout(Duration.ofSeconds(5))
+                        .GET()
+                        .build();
+                HttpResponse<String> profileResp = SKIN_HTTP.send(profileReq, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+                if (profileResp.statusCode() == 200 && profileResp.body() != null) {
+                    Matcher m = TEXTURES_VALUE_PATTERN.matcher(profileResp.body());
+                    if (m.find()) {
+                        texturesBase64 = m.group(1);
+                    }
+                }
+            }
+
+            if (texturesBase64 == null || texturesBase64.isBlank()) {
+                return null;
+            }
+
+            String decodedJson = new String(Base64.getDecoder().decode(texturesBase64), StandardCharsets.UTF_8);
+            Matcher urlMatcher = SKIN_URL_PATTERN.matcher(decodedJson);
+            if (!urlMatcher.find()) {
+                return null;
+            }
+            String skinUrl = urlMatcher.group(1).replace("http://", "https://");
+            String model = SLIM_MODEL_PATTERN.matcher(decodedJson).find() ? "slim" : "classic";
+
+            String pngBase64 = null;
+            HttpRequest pngReq = HttpRequest.newBuilder(URI.create(skinUrl))
+                    .timeout(Duration.ofSeconds(5))
+                    .GET()
+                    .build();
+            HttpResponse<byte[]> pngResp = SKIN_HTTP.send(pngReq, HttpResponse.BodyHandlers.ofByteArray());
+            if (pngResp.statusCode() == 200 && pngResp.body() != null && pngResp.body().length > 0) {
+                pngBase64 = Base64.getEncoder().encodeToString(pngResp.body());
+            }
+
+            logger.info("Skin-Beweis für {} gespeichert (model={}, pngBytes={})",
+                    targetUuid, model, pngBase64 != null ? pngBase64.length() : 0);
+            return new SkinSnapshot(skinUrl, model, pngBase64);
+        } catch (Exception ex) {
+            logger.warn("Konnte Skin-Beweis für {} nicht herunterladen: {}", targetUuid, ex.getMessage());
+            return null;
+        }
     }
 }

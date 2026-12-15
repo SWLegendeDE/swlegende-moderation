@@ -1377,6 +1377,10 @@ app.get('/ea/api/staff/reports/:id', requireStaff, async (req, res, next) => {
         isClaimedByMe: Number(report.claimed_by_id) === Number(req.staff.id),
         decisionType: report.decision_type || null,
         decisionNote: report.decision_note || null,
+        evidenceName: report.evidence_name || report.target_name || null,
+        evidenceSkinUrl: report.evidence_skin_url || null,
+        evidenceSkinModel: report.evidence_skin_model || 'classic',
+        hasSavedSkin: Boolean(report.evidence_skin_png && String(report.evidence_skin_png).length > 0),
         createdAt: Number(report.created_at),
         updatedAt: Number(report.updated_at)
       },
@@ -1390,6 +1394,31 @@ app.get('/ea/api/staff/reports/:id', requireStaff, async (req, res, next) => {
         createdAt: Number(n.created_at)
       }))
     });
+  } catch (err) {
+    next(err);
+  }
+});
+
+app.get('/ea/api/staff/reports/:id/skin.png', requireStaff, async (req, res, next) => {
+  try {
+    const reportId = parseInt(req.params.id, 10);
+    const [rows] = await pool.query(
+      'SELECT target_uuid, evidence_skin_png FROM moderation_reports WHERE id = ? LIMIT 1',
+      [reportId]
+    );
+    if (rows.length === 0) return res.status(404).end();
+    const row = rows[0];
+    if (row.evidence_skin_png) {
+      const buf = Buffer.from(String(row.evidence_skin_png), 'base64');
+      res.setHeader('Content-Type', 'image/png');
+      res.setHeader('Cache-Control', 'private, max-age=3600');
+      return res.send(buf);
+    }
+    const uuidNoDash = String(row.target_uuid || '').replace(/-/g, '');
+    if (uuidNoDash) {
+      return res.redirect(`https://mc-heads.net/skin/${uuidNoDash}`);
+    }
+    return res.status(404).end();
   } catch (err) {
     next(err);
   }
