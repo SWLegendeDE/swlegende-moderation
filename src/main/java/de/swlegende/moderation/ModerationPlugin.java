@@ -119,6 +119,7 @@ public class ModerationPlugin {
             // LuckPerms Rang-Log-Listener registrieren
             this.rankLogListener = new LuckPermsRankLogListener(server, configManager, discordBotService, logger);
             this.rankLogListener.register();
+            new de.swlegende.moderation.service.GlobalTablistService(this, server).register();
 
             // Web-Dashboard Aktions-Sync starten
             this.webActionPoller = new WebActionPoller(
