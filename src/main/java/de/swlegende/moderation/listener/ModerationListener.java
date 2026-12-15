@@ -176,24 +176,27 @@ public class ModerationListener {
 
     @Subscribe
     public void onResourcePackStatus(PlayerResourcePackStatusEvent event) {
-        if (!config.isResourcePackEnabled() || !config.isResourcePackRequired()) {
+        if (!config.isResourcePackEnabled()) {
             return;
         }
         PlayerResourcePackStatusEvent.Status status = event.getStatus();
-        if (status == PlayerResourcePackStatusEvent.Status.DECLINED
-                || status == PlayerResourcePackStatusEvent.Status.FAILED_DOWNLOAD
-                || status == PlayerResourcePackStatusEvent.Status.INVALID_URL
-                || status == PlayerResourcePackStatusEvent.Status.DISCARDED) {
-            String reasonLine = status == PlayerResourcePackStatusEvent.Status.DECLINED
-                    ? "<#FF6B6B>Du musst das Server-Texturepack akzeptieren, um hier zu spielen."
-                    : "<#FF6B6B>Das Server-Texturepack konnte nicht geladen werden.";
-            event.getPlayer().disconnect(messages.parse(
+        Player player = event.getPlayer();
+        if (status == PlayerResourcePackStatusEvent.Status.DECLINED && config.isResourcePackRequired()) {
+            player.disconnect(messages.parse(
                     "<dark_gray><strikethrough>                                        </strikethrough>\n"
                             + "<gradient:#00E676:#00BCD4><bold>SWLegende.de</bold></gradient>\n\n"
-                            + reasonLine + "\n\n"
+                            + "<#FF6B6B>Du musst das Server-Texturepack akzeptieren, um hier zu spielen.\n\n"
                             + "<gray>Stelle in deiner Minecraft-Serverliste unter <yellow>Bearbeiten\n"
                             + "<gray>die Option <yellow>Server-Ressourcenpakete<gray> auf <green>Aktiviert<gray> oder <yellow>Nachfragen<gray>.\n"
                             + "<dark_gray><strikethrough>                                        </strikethrough>"
+            ));
+        } else if (status == PlayerResourcePackStatusEvent.Status.FAILED_DOWNLOAD
+                || status == PlayerResourcePackStatusEvent.Status.INVALID_URL
+                || status == PlayerResourcePackStatusEvent.Status.DISCARDED) {
+            logger.warn("ResourcePack-Status {} für {} — Spieler bleibt verbunden.", status, player.getUsername());
+            player.sendMessage(messages.parse(
+                    "<dark_gray>» <yellow>Hinweis: <gray>Das Server-Texturepack konnte gerade nicht geladen werden (<#FF6B6B>"
+                            + status.name() + "<gray>). Rejoine bei Bedarf kurz."
             ));
         }
     }
